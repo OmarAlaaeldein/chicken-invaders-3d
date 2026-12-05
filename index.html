@@ -172,7 +172,8 @@ table.scores .empty{ color:#5f7fae; letter-spacing:.15em; }
     <b>P</b> / <b>ESC</b> &mdash; pause<br><br>
     Shoot chickens for points. Chain kills without getting hit to raise your
     <b>combo multiplier</b> (up to x5).<br>
-    Grab <span class="w">weapon pods</span> to equip or upgrade (max LV 3):
+    Grab <span class="w">weapon pods</span> to equip &amp; upgrade a weapon (max LV 3) —
+    every weapon keeps its own level, switching never resets it:<br>
     <span class="w">Ion Blaster</span>, <span class="w">Neutron Gun</span>,
     <span class="w">Laser Cannon</span> (piercing), <span class="w">Lightning Fryer</span> (chains).<br>
     Also collect <b>satellites</b>, <b>missiles</b>, <b>shields</b>, <b>gems</b> and rare <b>extra lives</b>.<br>
@@ -227,7 +228,7 @@ const DIFFS = {
   Hard:   { lives: 2, eggRate: 1.20, speed: 1.25, eggSpeed: 7.5, desc: '2 lives — eggs fly fast and furious' },
   Insane: { lives: 1, eggRate: 1.65, speed: 1.55, eggSpeed: 8.5, desc: '1 life — total cluckmageddon' },
 };
-const PTS = { normal: 100, armored: 250, diver: 150, thrower: 200, boss: 5000, eggShot: 25, gem: 500 };
+const PTS = { normal: 100, armored: 250, diver: 150, thrower: 200, boss: 5000, eggShot: 25, gem: 500, podMax: 250 };
 const WEAPONS = [
   { name: 'ION BLASTER',    color: 0xffe14d, cd: 0.16  },
   { name: 'NEUTRON GUN',    color: 0xff5252, cd: 0.24  },
@@ -1212,7 +1213,7 @@ class Player {
     this.shield = false;
     this.shieldMesh.visible = false;
     this.weapon = 0;
-    this.weaponLvl = 1;
+    this.weaponLvls = [1, 1, 1, 1];   // per-weapon levels; switching weapons never resets progress
     this.missiles = MISSILE_START;
     this.fireCd = 0;
     this.satCd = 0;
@@ -1222,6 +1223,7 @@ class Player {
   }
   get x() { return this.group.position.x; }
   get y() { return this.group.position.y; }
+  get weaponLvl() { return this.weaponLvls[this.weapon]; }
   addSatellite() {
     if (this.sats.length >= 2) return;
     const mesh = new THREE.Mesh(GEO.sat, MAT.sat);
@@ -2309,9 +2311,18 @@ class Game {
     this.particles.ring(pu.mesh.position.x, pu.mesh.position.y, 0x57e6ff, 1.8, 0.35);
     if (k.startsWith('pod')) {
       const w = parseInt(k.slice(3), 10);
-      if (pl.weapon === w) pl.weaponLvl = Math.min(3, pl.weaponLvl + 1);
-      else { pl.weapon = w; pl.weaponLvl = 1; }
-      this.ui.setWeapon(pl.weapon, pl.weaponLvl);
+      // Every pod equips its weapon AND upgrades it by one level.
+      // Levels are tracked per weapon and never lost when switching.
+      pl.weapon = w;
+      if (pl.weaponLvls[w] < 3) {
+        pl.weaponLvls[w]++;
+      } else {
+        // already maxed: pay out bonus points instead of a wasted pickup
+        const pts = PTS.podMax * this.multiplier();
+        this.addScore(PTS.podMax);
+        this.ui.popup(pu.mesh.position.x, pu.mesh.position.y, '+' + pts + ' MAX', '#ffd75e');
+      }
+      this.ui.setWeapon(pl.weapon, pl.weaponLvls[pl.weapon]);
     } else if (k === 'missile') {
       pl.missiles = Math.min(MISSILE_MAX, pl.missiles + 3);
       this.ui.setMissiles(pl.missiles);
