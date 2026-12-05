@@ -7,7 +7,8 @@
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
   }
 }
 </script>
@@ -172,10 +173,12 @@ table.scores .empty{ color:#5f7fae; letter-spacing:.15em; }
     <b>P</b> / <b>ESC</b> &mdash; pause<br><br>
     Shoot chickens for points. Chain kills without getting hit to raise your
     <b>combo multiplier</b> (up to x5).<br>
-    Grab <span class="w">weapon pods</span> to equip &amp; upgrade a weapon (max LV 3) —
+    Grab <span class="w">weapon pods</span> to equip &amp; upgrade a weapon (max LV 5) —
     every weapon keeps its own level, switching never resets it:<br>
     <span class="w">Ion Blaster</span>, <span class="w">Neutron Gun</span>,
     <span class="w">Laser Cannon</span> (piercing), <span class="w">Lightning Fryer</span> (chains).<br>
+    Watch out for <b>tanks</b> (tough, burst-fire eggs), <b>splitters</b> (crack into
+    fast minis), <b>divers</b>, <b>throwers</b> and rare shiny <span class="w">golden chickens</span> (big loot).<br>
     Also collect <b>satellites</b>, <b>missiles</b>, <b>shields</b>, <b>gems</b> and rare <b>extra lives</b>.<br>
     Dodge the eggs &mdash; and beware the <b>boss every 5th wave</b>.
   </div>
@@ -207,6 +210,10 @@ table.scores .empty{ color:#5f7fae; letter-spacing:.15em; }
 
 <script type="module">
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 /* =====================================================================
    CONSTANTS
@@ -221,6 +228,7 @@ const HS_KEY = 'chickenInvaders3D.highScores.v1';
 const SET_KEY = 'chickenInvaders3D.settings.v1';
 const MISSILE_START = 5, MISSILE_MAX = 15;
 const CAM_FOV = 50;
+const MAX_WLVL = 5;
 
 const DIFFS = {
   Easy:   { lives: 5, eggRate: 0.55, speed: 0.80, eggSpeed: 5.5, desc: '5 lives — the chickens are feeling lazy' },
@@ -228,7 +236,7 @@ const DIFFS = {
   Hard:   { lives: 2, eggRate: 1.20, speed: 1.25, eggSpeed: 7.5, desc: '2 lives — eggs fly fast and furious' },
   Insane: { lives: 1, eggRate: 1.65, speed: 1.55, eggSpeed: 8.5, desc: '1 life — total cluckmageddon' },
 };
-const PTS = { normal: 100, armored: 250, diver: 150, thrower: 200, boss: 5000, eggShot: 25, gem: 500, podMax: 250 };
+const PTS = { normal: 100, armored: 250, diver: 150, thrower: 200, tank: 400, splitter: 200, mini: 50, golden: 750, boss: 5000, eggShot: 25, gem: 500, podMax: 250 };
 const WEAPONS = [
   { name: 'ION BLASTER',    color: 0xffe14d, cd: 0.16  },
   { name: 'NEUTRON GUN',    color: 0xff5252, cd: 0.24  },
@@ -236,6 +244,8 @@ const WEAPONS = [
   { name: 'LIGHTNING FRYER',color: 0xc06bff, cd: 0.55  },
 ];
 const BOSS_NAMES = ['CLUCKTARIUS', 'EGGEMPEROR', 'HENZILLA', 'THE GREAT YOLK', 'FEATHERFIEND', 'PROF. PECKTROL'];
+// each boss incarnation gets its own plumage so repeats feel different
+const BOSS_TINTS = [0xe9edf4, 0xd9e4ff, 0xd8f0dc, 0xecd9f6, 0xffdfd6, 0xfff0c2];
 
 /* =====================================================================
    UTILS
@@ -245,6 +255,16 @@ const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
 const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
 const dist2 = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; };
+// squared distance from point (px,py) to the segment a->b; used for swept
+// projectile collision so fast shots can't tunnel through small targets
+const segDist2 = (ax, ay, bx, by, px, py) => {
+  const abx = bx - ax, aby = by - ay;
+  const l2 = abx * abx + aby * aby;
+  let t = l2 > 0 ? ((px - ax) * abx + (py - ay) * aby) / l2 : 0;
+  t = t < 0 ? 0 : (t > 1 ? 1 : t);
+  const cx = ax + abx * t - px, cy = ay + aby * t - py;
+  return cx * cx + cy * cy;
+};
 
 function loadJSON(key, fallback) {
   try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : fallback; }
@@ -381,10 +401,15 @@ function buildShip() {
   return { group: g, glow, light, halo };
 }
 
-function buildChicken(type) {
+function buildChicken(type, tint) {
   const g = new THREE.Group();
-  const bodyCol = { normal: 0xfff1dc, armored: 0xe9edf4, diver: 0xffd9a8, thrower: 0xf4e9d8 }[type] || 0xfff1dc;
-  const bodyMat = new THREE.MeshStandardMaterial({ color: bodyCol, roughness: 0.65, flatShading: true, emissive: 0x000000 });
+  const bodyCol = tint != null ? tint
+    : ({ normal: 0xfff1dc, armored: 0xe9edf4, diver: 0xffd9a8, thrower: 0xf4e9d8,
+         tank: 0xaeb9c9, splitter: 0xd9efc4, mini: 0xfff8ea, golden: 0xffd75e }[type] || 0xfff1dc);
+  // subtle per-chicken plumage variation so no two look identical
+  const col = new THREE.Color(bodyCol);
+  if (type !== 'golden') col.offsetHSL(rand(-0.02, 0.02), rand(-0.06, 0.06), rand(-0.05, 0.05));
+  const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.65, flatShading: true, emissive: 0x000000 });
   const body = new THREE.Mesh(GEO.body, bodyMat);
   body.scale.set(1, 0.96, 1.08);
   g.add(body);
@@ -435,6 +460,16 @@ function buildChicken(type) {
     const h = new THREE.Mesh(GEO.helmet, MAT.helmet);
     h.position.set(0, 0.58, 0.2);
     g.add(h);
+  } else if (type === 'tank') {
+    const h = new THREE.Mesh(GEO.helmet, MAT.helmet);
+    h.position.set(0, 0.58, 0.2);
+    h.scale.setScalar(1.3);
+    g.add(h);
+    const band2 = new THREE.Mesh(GEO.band, MAT.band);
+    band2.position.set(0, 0.62, 0.2);
+    band2.rotation.x = Math.PI / 2;
+    band2.scale.setScalar(1.3);
+    g.add(band2);
   } else if (type === 'diver') {
     const b = new THREE.Mesh(GEO.band, MAT.band);
     b.position.set(0, 0.62, 0.2);
@@ -444,12 +479,22 @@ function buildChicken(type) {
     const sc = new THREE.Mesh(GEO.scarf, MAT.scarf);
     sc.position.set(0, 0.28, 0.1);
     g.add(sc);
+  } else if (type === 'splitter') {
+    // twin combs to hint it cracks into two
+    const c2 = new THREE.Mesh(GEO.comb, MAT.comb);
+    c2.position.set(0.14, 0.86, 0.05);
+    g.add(c2);
+    const c3 = new THREE.Mesh(GEO.comb, MAT.comb);
+    c3.position.set(-0.14, 0.86, 0.05);
+    g.add(c3);
+  } else if (type === 'golden') {
+    addGlow(g, 0xffd75e, 1.6, 0, 0.3, 0);
   }
   return { group: g, bodyMat, wings };
 }
 
 function buildBossMesh(num) {
-  const built = buildChicken('armored');
+  const built = buildChicken('armored', BOSS_TINTS[(num - 1) % BOSS_TINTS.length]);
   const g = built.group;
   g.scale.setScalar(2.35 + Math.min(num, 6) * 0.08);
   const crown = new THREE.Mesh(GEO.crown, MAT.crown);
@@ -1102,11 +1147,13 @@ class Chicken {
   constructor(game, type, baseX, baseY, minion = false) {
     this.game = game;
     this.type = type;
-    this.hp = type === 'armored' ? 3 : (type === 'thrower' ? 2 : 1);
-    this.r = 0.55;
+    this.hp = ({ armored: 3, thrower: 2, tank: 6, splitter: 2 })[type] || 1;
+    this.r = ({ tank: 0.85, mini: 0.35, armored: 0.6 })[type] || 0.55;
     this.dead = false;
     const built = buildChicken(type);
     this.group = built.group;
+    const scl = ({ tank: 1.3, mini: 0.55, golden: 0.95 })[type] || 1;
+    this.group.scale.setScalar(scl);
     this.bodyMat = built.bodyMat;
     this.wings = built.wings;
     this.baseX = baseX;
@@ -1116,6 +1163,10 @@ class Chicken {
     this.laserCd = 0;
     this.flash = 0;
     this.diveCd = type === 'diver' ? rand(3, 8) : 0;
+    this.specialCd = type === 'tank' ? rand(2, 4) : 0;
+    // golden chickens weave wildly; the rest hold a classic formation
+    this.weaveAmp = type === 'golden' ? 1.15 : 0;
+    this.weaveSpd = rand(1.4, 2.0);
     this.state = 'enter';
     this.t = 0;
     this.enterDur = rand(2.0, 2.8);
@@ -1155,11 +1206,23 @@ class Chicken {
         this.game.chickenReachedBottom(this);
       }
     } else {
-      this.x = this.baseX + form.x;
+      this.x = this.baseX + form.x + Math.sin(t * this.weaveSpd + this.phase) * this.weaveAmp;
       this.y = this.baseY + form.y + Math.sin(t * 2.2 + this.phase) * 0.14;
       if (this.type === 'diver') {
         this.diveCd -= dt * form.speedMul;
         if (this.diveCd <= 0 && this.y < 8.5) this.startDive();
+      }
+      if (this.type === 'tank') {
+        // heavy chicken lobs a slow radial egg burst to zone the player
+        this.specialCd -= dt;
+        if (this.specialCd <= 0 && this.y < 9) {
+          this.specialCd = rand(3.5, 5.5);
+          for (let i = 0; i < 6; i++) {
+            const a = (i / 6) * TAU + this.phase;
+            this.game.throwEgg(this.x, this.y - 0.3, Math.cos(a) * 3.4, Math.sin(a) * 3.4);
+          }
+          this.game.audio.sfxEgg();
+        }
       }
       if (this.y < BOTTOM_LINE) this.game.chickenReachedBottom(this);
     }
@@ -1290,24 +1353,32 @@ class Player {
     this.fireCd = WEAPONS[w].cd * (fromSat ? 1.7 : 1);
     g.stats.shots++;
     switch (w) {
-      case 0: { // Ion blaster: 1/2/3 forward shots
-        const offs = lvl === 1 ? [0] : lvl === 2 ? [-0.3, 0.3] : [-0.5, 0, 0.5];
+      case 0: { // Ion blaster: 1-5 forward shots
+        const offs = lvl === 1 ? [0] : lvl === 2 ? [-0.3, 0.3]
+          : lvl === 3 ? [-0.5, 0, 0.5]
+          : lvl === 4 ? [-0.66, -0.22, 0.22, 0.66]
+          : [-0.85, -0.42, 0, 0.42, 0.85];
         for (const o of offs) g.spawnBullet('ion', x + o, y, 0, BULLET_DEFS.ion.speed);
         g.audio.sfxShoot();
         break;
       }
-      case 1: { // Neutron gun: 2/3/5 spread
+      case 1: { // Neutron gun: 2-6 spread
         const angles = lvl === 1 ? [-0.18, 0.18]
           : lvl === 2 ? [-0.28, 0, 0.28]
-          : [-0.42, -0.21, 0, 0.21, 0.42];
+          : lvl === 3 ? [-0.42, -0.21, 0, 0.21, 0.42]
+          : lvl === 4 ? [-0.52, -0.26, 0, 0.26, 0.52]
+          : [-0.6, -0.3, -0.06, 0.06, 0.3, 0.6];
         for (const a of angles) {
           g.spawnBullet('neutron', x, y, Math.sin(a) * BULLET_DEFS.neutron.speed, Math.cos(a) * BULLET_DEFS.neutron.speed);
         }
         g.audio.sfxNeutron();
         break;
       }
-      case 2: { // Laser cannon: 1/2/3 piercing streams
-        const offs = lvl === 1 ? [0] : lvl === 2 ? [-0.32, 0.32] : [-0.55, 0, 0.55];
+      case 2: { // Laser cannon: 1-5 piercing streams
+        const offs = lvl === 1 ? [0] : lvl === 2 ? [-0.32, 0.32]
+          : lvl === 3 ? [-0.55, 0, 0.55]
+          : lvl === 4 ? [-0.74, -0.25, 0.25, 0.74]
+          : [-0.95, -0.48, 0, 0.48, 0.95];
         for (const o of offs) g.spawnBullet('laser', x + o, y + 0.6, 0, BULLET_DEFS.laser.speed);
         g.audio.sfxLaser();
         break;
@@ -1339,7 +1410,7 @@ class Boss {
   constructor(game, num) {
     this.game = game;
     this.num = num;
-    this.maxHp = 45 + num * 30;
+    this.maxHp = 60 + num * 40;
     this.hp = this.maxHp;
     this.r = 2.1;
     this.dead = false;
@@ -1360,6 +1431,8 @@ class Boss {
     this.summonCd = 6;
     this.dropCd = 0;
     this.laserCd = 0;
+    this.phaseLock = 0;      // brief invulnerability after a phase change
+    this.lastPhase = 1;
     this.flash = 0;
     this.t = 0;
     this.group.position.set(this.x, this.y, 0);
@@ -1370,6 +1443,7 @@ class Boss {
   update(dt, t) {
     this.t += dt;
     this.laserCd -= dt;
+    if (this.phaseLock > 0) this.phaseLock -= dt;
     if (this.flash > 0) {
       this.flash -= dt * 6;
       this.bodyMat.emissive.setScalar(Math.max(this.flash, 0) * 0.8);
@@ -1388,6 +1462,16 @@ class Boss {
       }
     } else if (this.state === 'fight') {
       const ph = this.phase();
+      if (ph !== this.lastPhase) {
+        // phase change: shockwave, wipe the screen of eggs, brief invulnerability
+        this.lastPhase = ph;
+        this.phaseLock = 0.7;
+        for (const e of this.game.eggPool) e.despawn();
+        this.game.particles.ring(this.x, this.y, 0xff5bd6, 5.5, 0.6);
+        this.game.particles.flashAt(this.x, this.y, 60);
+        this.game.shake(0.6, 0.4);
+        this.game.audio.sfxRoar();
+      }
       if (this.dashing) {
         // phase-2 swoop across the screen, dropping eggs
         this.x += this.vx * dt;
@@ -1407,6 +1491,7 @@ class Boss {
         this.x = lerp(this.x, targetX, 1 - Math.pow(0.05, dt));
         this.y = lerp(this.y, this.anchorY + Math.sin(this.t * 1.2) * 0.35, 1 - Math.pow(0.05, dt));
         this.attackCd -= dt;
+        const cdMul = this.frac < 0.18 ? 0.6 : 1;   // enrage: last 18% of HP attacks 66% faster
         if (this.attackCd <= 0) {
           if (ph === 1) {
             // egg barrage fan aimed around the player
@@ -1416,25 +1501,25 @@ class Boss {
               const a = base + (i - (n - 1) / 2) * 0.22;
               g.throwEgg(this.x, this.y - 1.2, Math.cos(a) * g.diff.eggSpeed, Math.sin(a) * g.diff.eggSpeed);
             }
-            this.attackCd = Math.max(1.6 - this.num * 0.08, 0.95);
+            this.attackCd = Math.max(1.6 - this.num * 0.08, 0.95) * cdMul;
           } else if (ph === 2) {
             // launch a swooping dash
             this.dashing = true;
             this.dir = pl ? Math.sign(pl.x - this.x) || 1 : 1;
-            this.vx = this.dir * 8.5;
+            this.vx = this.dir * (8.5 + Math.min(this.num, 6) * 0.6);
             this.vy = -3.6;
             this.dropCd = 0;
-            this.attackCd = 3.2;
+            this.attackCd = 3.2 * cdMul;
             g.audio.sfxEgg();
           } else {
             // phase 3: radial egg burst
-            const n = 14;
+            const n = 14 + Math.min(this.num, 4) * 2;
             for (let i = 0; i < n; i++) {
               const a = (i / n) * TAU + this.t;
               g.throwEgg(this.x, this.y - 0.8, Math.cos(a) * 5, Math.sin(a) * 5);
             }
             g.audio.sfxEgg();
-            this.attackCd = 2.6;
+            this.attackCd = 2.6 * cdMul;
           }
         }
         if (ph === 3) {
@@ -1457,7 +1542,7 @@ class Boss {
     this.group.rotation.z = Math.sin(t * 0.9) * 0.08;
   }
   damage(d) {
-    if (this.dead || this.state !== 'fight') return;
+    if (this.dead || this.state !== 'fight' || this.phaseLock > 0) return;
     this.hp -= d;
     this.flash = 1;
     // note: stats.hits is counted by the callers (bullets / missiles / lightning),
@@ -1683,6 +1768,29 @@ class Game {
     this.camBase = new THREE.Vector3(0, 1.8, 22);
     this.lookTarget = new THREE.Vector3(0, 0.9, 0);
 
+    // post-processing: soft bloom makes the neon/additive materials glow.
+    // MSAA render target keeps edges clean; falls back to plain rendering
+    // if the WebGL context can't provide the render targets.
+    this.composer = null;
+    this.bloomPass = null;
+    this.probeDone = false;
+    this.probeT0 = 0;
+    this.probeFrames = 0;
+    try {
+      const dbs = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+      const rt = new THREE.WebGLRenderTarget(dbs.x, dbs.y, { samples: 4, type: THREE.HalfFloatType });
+      this.composer = new EffectComposer(this.renderer, rt);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.45, 0.78);
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+    } catch (e) {
+      console.warn('bloom disabled:', e);
+      this.composer = null;
+      this.bloomPass = null;
+    }
+
     this.scene.add(new THREE.HemisphereLight(0x99aaff, 0x223044, 1.0));
     const dir = new THREE.DirectionalLight(0xffffff, 1.6);
     dir.position.set(6, 10, 12);
@@ -1702,9 +1810,9 @@ class Game {
 
     // pools
     this.bulletPools = { ion: [], neutron: [], laser: [] };
-    for (let i = 0; i < 48; i++) this.bulletPools.ion.push(new Bullet(this.scene, 'ion'));
+    for (let i = 0; i < 64; i++) this.bulletPools.ion.push(new Bullet(this.scene, 'ion'));
     for (let i = 0; i < 80; i++) this.bulletPools.neutron.push(new Bullet(this.scene, 'neutron'));
-    for (let i = 0; i < 48; i++) this.bulletPools.laser.push(new Bullet(this.scene, 'laser'));
+    for (let i = 0; i < 64; i++) this.bulletPools.laser.push(new Bullet(this.scene, 'laser'));
     this.eggPool = [];
     for (let i = 0; i < 70; i++) this.eggPool.push(new Egg(this.scene));
     this.missilePool = [];
@@ -1766,6 +1874,7 @@ class Game {
     this.camera.lookAt(0, 0.9, 0);
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    if (this.composer) this.composer.setSize(w, h);
   }
 
   /* ---------------- state transitions ---------------- */
@@ -1869,22 +1978,37 @@ class Game {
       return;
     }
     const w = n;
-    const cols = Math.min(5 + ((w - 1) >> 1), 9);
-    const rows = Math.min(2 + Math.floor((w - 1) / 3), 5);
+    const cols = Math.min(4 + Math.ceil(w / 2), 8);
+    const rows = Math.min(2 + Math.floor(w / 4), 4);
     const total = cols * rows;
-    let armored = Math.floor(total * Math.min(0.35, 0.05 * w));
-    let divers = w >= 2 ? Math.floor(total * Math.min(0.22, 0.05 * w)) : 0;
-    let throwers = w >= 2 ? Math.floor(total * Math.min(0.28, 0.06 * w)) : 0;
+    // introduce tougher chicken types gradually, each share capped so late
+    // waves stay mixtures instead of becoming one uniform blob
+    let left = total;
+    const budget = ratio => {
+      const k = Math.min(left, Math.floor(total * ratio));
+      left -= k;
+      return k;
+    };
+    const armored   = budget(Math.min(0.28, 0.04 * w));
+    const divers    = w >= 2 ? budget(Math.min(0.20, 0.035 * w)) : 0;
+    const throwers  = w >= 2 ? budget(Math.min(0.20, 0.035 * w)) : 0;
+    const splitters = w >= 3 ? budget(Math.min(0.16, 0.04 * (w - 2))) : 0;
+    const tanks     = w >= 4 ? Math.min(left, 1 + Math.floor((w - 4) / 3)) : 0;
+    left -= tanks;
     const types = [];
-    for (let i = 0; i < total; i++) {
-      if (armored > 0) { armored--; types.push('armored'); }
-      else if (divers > 0) { divers--; types.push('diver'); }
-      else if (throwers > 0) { throwers--; types.push('thrower'); }
-      else types.push('normal');
-    }
+    for (let i = 0; i < armored; i++) types.push('armored');
+    for (let i = 0; i < divers; i++) types.push('diver');
+    for (let i = 0; i < throwers; i++) types.push('thrower');
+    for (let i = 0; i < splitters; i++) types.push('splitter');
+    for (let i = 0; i < tanks; i++) types.push('tank');
+    while (types.length < total) types.push('normal');
     for (let i = types.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [types[i], types[j]] = [types[j], types[i]];
+    }
+    // rare golden chicken replaces one slot from wave 3 on
+    if (w >= 3 && Math.random() < 0.55) {
+      types[Math.floor(Math.random() * types.length)] = 'golden';
     }
     const spx = 2.0, spy = 1.55;
     let idx = 0;
@@ -1897,9 +2021,9 @@ class Game {
     }
     this.form = {
       x: 0, y: 0, phase: rand(0, TAU),
-      speed: (0.55 + w * 0.05) * this.diff.speed,
+      speed: (0.5 + w * 0.045) * this.diff.speed,
       speedMul: this.diff.speed,
-      descent: 0.10 + w * 0.012,
+      descent: 0.085 + w * 0.010,
       halfW: (cols - 1) * 1.0,
     };
   }
@@ -1945,8 +2069,14 @@ class Game {
     }
   }
   maybeDrop(c) {
+    if (c.type === 'mini') return;                 // minis pay nothing, prevents drop farming
+    if (c.type === 'golden') {                     // golden chicken: guaranteed treasure
+      this.spawnPowerUp('pod' + Math.floor(rand(0, 4)), c.x, c.y);
+      if (Math.random() < 0.5) this.spawnPowerUp('gem', c.x, c.y);
+      return;
+    }
     const r = Math.random();
-    const podP = c.type === 'thrower' ? 0.30 : 0.15;
+    const podP = c.type === 'thrower' ? 0.30 : c.type === 'tank' ? 0.55 : 0.15;
     let kind = null;
     if (r < podP) kind = 'pod' + Math.floor(rand(0, 4));
     else if (r < podP + 0.07) kind = 'missile';
@@ -2004,6 +2134,19 @@ class Game {
       this.hitstop = Math.max(this.hitstop, 0.05);
     }
     this.maybeDrop(c);
+    if (c.type === 'splitter') {
+      // crack open into two fast minis that pop into the formation
+      for (const s of [-1, 1]) {
+        const m = new Chicken(this, 'mini', c.x + s * 0.7, c.y);
+        m.fromX = c.x + s * 0.7;
+        m.fromY = c.y + 0.6;
+        m.x = m.fromX;
+        m.y = m.fromY;
+        m.enterDur = 0.5;
+        this.chickens.push(m);
+      }
+      this.particles.feathers(c.x, c.y, 4);
+    }
     c.destroy();
   }
   chickenReachedBottom(c) {
@@ -2015,6 +2158,10 @@ class Game {
     b.state = 'dying';
     this.addScore(PTS.boss);
     this.comboKills += 4;
+    // the boss drops a loot shower
+    this.spawnPowerUp('gem', b.x, b.y);
+    this.spawnPowerUp('missile', b.x - 1.2, b.y);
+    this.spawnPowerUp('pod' + Math.floor(rand(0, 4)), b.x + 1.2, b.y);
     this.slowmo = 1.3;
     this.audio.sfxExplode(1.6);
     this.audio.sfxRoar();
@@ -2140,7 +2287,18 @@ class Game {
             r -= c.type === 'thrower' ? 3 : 1;
             if (r <= 0) { pick = c; break; }
           }
-          this.throwAimedEgg(pick.x, pick.y - 0.4, 1);
+          if (pick.type === 'thrower' && Math.random() < 0.3) {
+            // throwers sometimes fan three eggs across the player
+            const sp = this.diff.eggSpeed;
+            const base = (pl.group.visible)
+              ? Math.atan2(pl.y - (pick.y - 0.4), pl.x - pick.x) : -Math.PI / 2;
+            for (let i = -1; i <= 1; i++) {
+              const a = base + i * 0.24;
+              this.throwEgg(pick.x, pick.y - 0.4, Math.cos(a) * sp, Math.sin(a) * sp);
+            }
+          } else {
+            this.throwAimedEgg(pick.x, pick.y - 0.4, 1);
+          }
         }
         this.eggTimer = Math.max(rand(0.9, 2.2) / (this.diff.eggRate * (1 + this.wave * 0.05)), 0.35);
       }
@@ -2171,11 +2329,14 @@ class Game {
         b.update(dt);
         if (!b.active) continue;
         const bp = b.mesh.position;
+        // previous position: the bullet is treated as a moving segment this
+        // frame (swept collision) so fast shots can't tunnel through targets
+        const ax = bp.x - b.vx * dt, ay = bp.y - b.vy * dt;
         // vs chickens
         for (const c of this.chickens) {
           if (c.dead) continue;
           const rr = b.r + c.r;
-          if (dist2(bp.x, bp.y, c.x, c.y) < rr * rr) {
+          if (segDist2(ax, ay, bp.x, bp.y, c.x, c.y) < rr * rr) {
             if (b.pierce) {
               if (c.laserCd <= 0) { c.damage(b.dmg); c.laserCd = 0.18; this.stats.hits++; }
             } else {
@@ -2191,7 +2352,7 @@ class Game {
         const bo = this.boss;
         if (bo && bo.state === 'fight') {
           const rr = b.r + bo.r;
-          if (dist2(bp.x, bp.y, bo.x, bo.y) < rr * rr) {
+          if (segDist2(ax, ay, bp.x, bp.y, bo.x, bo.y) < rr * rr) {
             if (b.pierce) {
               // same per-target debounce chickens use, so a piercing laser
               // doesn't damage the boss on every single frame it overlaps
@@ -2208,7 +2369,7 @@ class Game {
         for (const e of this.eggPool) {
           if (!e.active) continue;
           const rr = b.r + e.r;
-          if (dist2(bp.x, bp.y, e.mesh.position.x, e.mesh.position.y) < rr * rr) {
+          if (segDist2(ax, ay, bp.x, bp.y, e.mesh.position.x, e.mesh.position.y) < rr * rr) {
             e.despawn();
             this.addScore(PTS.eggShot);
             this.stats.hits++;
@@ -2314,7 +2475,7 @@ class Game {
       // Every pod equips its weapon AND upgrades it by one level.
       // Levels are tracked per weapon and never lost when switching.
       pl.weapon = w;
-      if (pl.weaponLvls[w] < 3) {
+      if (pl.weaponLvls[w] < MAX_WLVL) {
         pl.weaponLvls[w]++;
       } else {
         // already maxed: pay out bonus points instead of a wasted pickup
@@ -2361,6 +2522,22 @@ class Game {
   frame() {
     const raw = Math.min(this.getDelta(), 0.05);
     this.audio.update();
+    // one-time perf probe: if the device can't keep ~30fps with bloom on,
+    // drop the post-processing chain instead of grinding the whole game
+    if (this.composer && !this.probeDone) {
+      if (!this.probeT0) this.probeT0 = performance.now();
+      this.probeFrames++;
+      const el = performance.now() - this.probeT0;
+      if (el > 1500) {
+        this.probeDone = true;
+        const fps = this.probeFrames / (el / 1000);
+        if (fps < 30) {
+          console.log('bloom disabled: low fps (' + fps.toFixed(1) + ')');
+          this.composer = null;
+          this.bloomPass = null;
+        }
+      }
+    }
     if (this.slowmo > 0) this.slowmo -= raw;
     let timeScale = this.slowmo > 0 ? 0.3 : 1;
     if (this.hitstop > 0) { this.hitstop -= raw; timeScale *= 0.08; }
@@ -2409,7 +2586,8 @@ class Game {
     // re-aim every frame: the camera moves (shake) and must always face the playfield
     this.camera.lookAt(this.lookTarget);
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
     if (!this.booted) {
       this.booted = true;
       console.log('CHICKEN3D_BOOT_OK');
