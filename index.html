@@ -523,7 +523,7 @@ class AudioSys {
     gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   }
   _tone(type, f0, f1, dur, vol, when = 0, dest = null) {
-    if (!this.ctx) return;
+    if (!this.ctx || (!dest && !this.sfxOn)) return;   // honor the SFX toggle; music passes its own bus
     const t = this.ctx.currentTime + when;
     const o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.type = type;
@@ -534,7 +534,7 @@ class AudioSys {
     o.start(t); o.stop(t + dur + 0.05);
   }
   _noise(dur, vol, filterType, f0, f1, when = 0) {
-    if (!this.ctx) return;
+    if (!this.ctx || !this.sfxOn) return;
     const t = this.ctx.currentTime + when;
     const src = this.ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true;
     const f = this.ctx.createBiquadFilter(); f.type = filterType;
@@ -996,7 +996,7 @@ class Egg {
     p.x += this.vx * dt;
     p.y += this.vy * dt;
     this.mesh.rotation.z += this.spin * dt;
-    if (p.y < PLAY.minY - 1.5 || p.x < PLAY.minX - 2 || p.x > PLAY.maxX + 2) this.despawn();
+    if (p.y < PLAY.minY - 1.5 || p.y > PLAY.maxY + 1.5 || p.x < PLAY.minX - 2 || p.x > PLAY.maxX + 2) this.despawn();
   }
 }
 
@@ -1357,6 +1357,7 @@ class Boss {
     this.attackCd = 2.2;
     this.summonCd = 6;
     this.dropCd = 0;
+    this.laserCd = 0;
     this.flash = 0;
     this.t = 0;
     this.group.position.set(this.x, this.y, 0);
@@ -1366,6 +1367,7 @@ class Boss {
   phase() { return this.frac > 0.66 ? 1 : (this.frac > 0.33 ? 2 : 3); }
   update(dt, t) {
     this.t += dt;
+    this.laserCd -= dt;
     if (this.flash > 0) {
       this.flash -= dt * 6;
       this.bodyMat.emissive.setScalar(Math.max(this.flash, 0) * 0.8);
@@ -1456,7 +1458,8 @@ class Boss {
     if (this.dead || this.state !== 'fight') return;
     this.hp -= d;
     this.flash = 1;
-    this.game.stats.hits++;
+    // note: stats.hits is counted by the callers (bullets / missiles / lightning),
+    // counting it here too would double-count missile and lightning hits
     if (this.hp <= 0) {
       this.hp = 0;
       this.game.killBoss(this);
@@ -1630,6 +1633,7 @@ class Game {
     this.wave = 1;
     this.comboKills = 0;
     this.stats = { shots: 0, hits: 0, hitsTaken: 0 };
+    this.totalStats = { shots: 0, hits: 0 };   // whole-run totals for the game-over accuracy
     this.time = 0;
     this.slowmo = 0;
     this.hitstop = 0;
@@ -1773,9 +1777,13 @@ class Game {
     this.wave = 1;
     this.comboKills = 0;
     this.stats = { shots: 0, hits: 0, hitsTaken: 0 };
+    this.totalStats = { shots: 0, hits: 0 };
     this.dying = false;
     this.slowmo = 0;
+    this.hitstop = 0;
+    this.shakeMag = 0;
     this.shakeT = 0;
+    this.lastMult = 1;
     this.player.reset();
     this.ui.setScore(0);
     this.ui.setWave(1);
@@ -1792,6 +1800,7 @@ class Game {
     this.clearFx();
     this.clearEntities();
     this.dying = false;
+    this.player.reset();   // restore the ship (it may be hidden after a death)
     this.state = 'MENU';
     this.ui.bossBar(false);
     this.ui.showScreen('menu');
@@ -1836,6 +1845,12 @@ class Game {
     this.waveActive = true;
     this.spawned = false;
     this.clearing = false;
+    // fold the finished wave's shooting stats into the run totals so the
+    // game-over accuracy covers the whole run, not just the last wave
+    if (this.totalStats) {
+      this.totalStats.shots += this.stats.shots;
+      this.totalStats.hits += this.stats.hits;
+    }
     this.stats = { shots: 0, hits: 0, hitsTaken: 0 };
     this.eggTimer = 3.2;
     this.ui.setWave(n);
@@ -1903,7 +1918,7 @@ class Game {
   spawnBullet(kind, x, y, vx, vy) {
     const pool = this.bulletPools[kind];
     for (const b of pool) if (!b.active) { b.spawn(x, y, vx, vy); return b; }
-    b = pool[0]; b.spawn(x, y, vx, vy); return b;
+    const recycled = pool[0]; recycled.spawn(x, y, vx, vy); return recycled;
   }
   throwEgg(x, y, vx, vy) {
     for (const e of this.eggPool) {
@@ -2054,7 +2069,9 @@ class Game {
   }
   doGameOver() {
     this.state = 'GAME_OVER';
-    const acc = this.stats.shots > 0 ? Math.round((this.stats.hits / this.stats.shots) * 100) : 0;
+    const shots = this.totalStats.shots + this.stats.shots;
+    const hits = this.totalStats.hits + this.stats.hits;
+    const acc = shots > 0 ? Math.round((hits / shots) * 100) : 0;
     const list = loadJSON(HS_KEY, []);
     const isRecord = !Array.isArray(list) || list.length === 0 || this.score > (list[0].score || 0);
     const entry = {
@@ -2173,8 +2190,15 @@ class Game {
         if (bo && bo.state === 'fight') {
           const rr = b.r + bo.r;
           if (dist2(bp.x, bp.y, bo.x, bo.y) < rr * rr) {
-            bo.damage(b.dmg);
-            if (!b.pierce) b.despawn();
+            if (b.pierce) {
+              // same per-target debounce chickens use, so a piercing laser
+              // doesn't damage the boss on every single frame it overlaps
+              if (bo.laserCd <= 0) { bo.damage(b.dmg); bo.laserCd = 0.18; this.stats.hits++; }
+            } else {
+              bo.damage(b.dmg);
+              this.stats.hits++;
+              b.despawn();
+            }
           }
         }
         if (!b.active) continue;
@@ -2332,13 +2356,17 @@ class Game {
     const dt = raw * timeScale;
     this.time += dt;
 
-    // delayed effects run on real time
-    for (let i = this.fxQueue.length - 1; i >= 0; i--) {
-      const fx = this.fxQueue[i];
-      fx.t -= raw;
-      if (fx.t <= 0) {
-        this.fxQueue.splice(i, 1);
-        fx.fn();
+    // delayed effects run on real time, but only while actually playing —
+    // otherwise pausing during a spawn/clear delay would discard them forever
+    // (the queued callbacks bail out on state checks and the wave never starts)
+    if (this.state === 'PLAYING') {
+      for (let i = this.fxQueue.length - 1; i >= 0; i--) {
+        const fx = this.fxQueue[i];
+        fx.t -= raw;
+        if (fx.t <= 0) {
+          this.fxQueue.splice(i, 1);
+          fx.fn();
+        }
       }
     }
 
