@@ -39,9 +39,10 @@ Then open `http://localhost:8000`.
 | Key | Action |
 |---|---|
 | `A` / `D` or `←` / `→` | move sideways |
-| `W` / `S` or `↑` / `↓` | move up / down |
+| `W` / `S` or `↑` / `↓` | move up / down (wide band — dodge anywhere) |
 | `SPACE` (hold) | fire |
 | `SHIFT` / right click | homing missile |
+| `U` | unleash the ULTIMATE (when the meter is full) |
 | `P` / `ESC` | pause |
 | `ENTER` | start / restart |
 
@@ -50,20 +51,38 @@ Then open `http://localhost:8000`.
 - **4 weapon families**, each upgradeable to **LV 5** with its own per-weapon
   level that is never lost when switching: Ion Blaster, Neutron Gun,
   Piercing Laser Cannon, chaining Lightning Fryer
+- **Cannon heat**: firing continuously heats your guns — at 100% the cannon
+  **jams for 2 seconds**, so burst fire and manage the meter
+- **ULTIMATE**: kills, gems and time charge the ULT meter — when full, press
+  `U` to unleash the **Starbeam**, a screen-crossing beam that shreds
+  chickens, vaporises eggs and chunks bosses
 - **8 chicken types** with distinct behavior: normal, armored, diving,
   egg-throwing (with 3-egg fans), radial-bursting **tanks**,
   **splitters** that crack into fast minis, and rare loot-pinaking
   **golden chickens**
-- **A boss every 5th wave** — 3 phases, phase-change shockwaves, an enrage
-  mode, scaling attacks, and a loot shower on death
+- **A boss every 5th wave** — and **4 different boss archetypes** that keep
+  rotating, each with its own chassis and attack suite:
+  - **Crowned Rooster** (classic): egg fans, swoop dashes, radial bursts
+  - **Iron Cluck-9000** (war mech): aimed bursts, spiral minigun,
+    egg mines that burst into shrapnel
+  - **Brood Queen**: homing eggs, chicken summons, an orbiting egg shield
+    that soaks your shots
+  - **Phantom Rooster**: teleports behind brief invulnerability, rotating
+    double streams, 360° blink bursts
+  - all with 3 phases, phase-change shockwaves, an enrage mode, and a loot
+    shower on death
 - Power-ups: weapon pods, missiles, orbiting satellites, shields, gems,
   extra lives
 - Combo multiplier (up to ×5), wave-clear bonuses, persistent high scores
+- **Full-movement dodge band** — the ship can roam most of the screen,
+  with normalized diagonals so weaving never speed-cheats
 - **100 % procedural**: all meshes, textures, music and SFX are generated
   in code (no asset files), with a bloom post-processing pipeline that
   automatically disables itself on devices that can't hold ~30 fps
-- Swept (segment-based) projectile collision — fast shots can't tunnel
-  through small targets
+- Performance-minded: capped pixel ratio, lean bloom settings, cached HUD
+  DOM writes, pooled projectiles/particles, swept (segment-based)
+  collision so fast shots can't tunnel through small targets
+- Static starfield/planets — the background stays put when you move
 
 ## Tech notes
 

@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chicken Invaders 3D</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='0.9em' font-size='90'>%F0%9F%90%94</text></svg>">
 <script type="importmap">
 {
   "imports": {
@@ -91,6 +92,21 @@ table.scores .empty{ color:#5f7fae; letter-spacing:.15em; }
 #bossFill{ height:100%; width:100%; border-radius:6px;
   background:linear-gradient(90deg,#ff5bd6,#ff8c3a); transition:width .15s; }
 
+/* ---------- heat / ultimate meters ---------- */
+#meters{ display:flex; flex-direction:column; gap:5px; margin-top:7px; }
+.meterRow{ display:flex; align-items:center; gap:8px; font-size:.62em; letter-spacing:.16em; }
+.meterRow .mlbl{ color:#7fa3d4; width:36px; text-align:right; }
+.meter{ width:172px; height:9px; border:1px solid rgba(87,230,255,.45); border-radius:5px;
+  overflow:hidden; background:rgba(8,14,34,.8); box-shadow:inset 0 0 8px rgba(87,230,255,.15); }
+.meter>div{ height:100%; width:0%; border-radius:4px; }
+#heatFill{ background:#39d0ff; }
+#ultFill{ background:linear-gradient(90deg,#3fa9ff,#57e6ff); }
+.mstate{ width:82px; color:#9fc3ee; }
+#heatState.jam{ color:#ff5252; font-weight:800; animation:pulse .25s infinite alternate; }
+#heatFill.jam{ animation:pulse .25s infinite alternate; }
+#ultState.ready{ color:var(--gold); font-weight:800; animation:pulse .6s infinite alternate;
+  text-shadow:0 0 10px rgba(255,215,94,.9); }
+
 /* ---------- banner ---------- */
 #banner{ position:fixed; top:32%; left:0; right:0; z-index:8; text-align:center; pointer-events:none;
   opacity:0; transition:opacity .35s; }
@@ -125,7 +141,13 @@ table.scores .empty{ color:#5f7fae; letter-spacing:.15em; }
   </div>
   <div class="hudBottom">
     <div id="hudLives"></div>
-    <div id="hudWeapon"><span class="lbl" style="display:inline">WEAPON&nbsp;</span><span class="wname">ION BLASTER</span> LV <span id="hudWlvl">1</span></div>
+    <div style="display:flex;flex-direction:column;align-items:center">
+      <div id="hudWeapon"><span class="lbl" style="display:inline">WEAPON&nbsp;</span><span class="wname">ION BLASTER</span> LV <span id="hudWlvl">1</span></div>
+      <div id="meters">
+        <div class="meterRow"><span class="mlbl">HEAT</span><div class="meter"><div id="heatFill"></div></div><span id="heatState" class="mstate"></span></div>
+        <div class="meterRow"><span class="mlbl">ULT</span><div class="meter"><div id="ultFill"></div></div><span id="ultState" class="mstate">0%</span></div>
+      </div>
+    </div>
     <div style="text-align:right"><span id="hudMissiles">&#x1F680; 5</span>&nbsp;&nbsp;<span id="hudSats"></span></div>
   </div>
 </div>
@@ -167,10 +189,15 @@ table.scores .empty{ color:#5f7fae; letter-spacing:.15em; }
   <h1 class="title" style="font-size:clamp(26px,4vw,44px)">HOW TO PLAY</h1>
   <div class="panel howto">
     <b>A / D</b> or <b>&larr; / &rarr;</b> &mdash; move the ship sideways<br>
-    <b>W / S</b> or <b>&uarr; / &darr;</b> &mdash; move up / down<br>
+    <b>W / S</b> or <b>&uarr; / &darr;</b> &mdash; move up / down (wide band &mdash; dodge anywhere)<br>
     <b>SPACE</b> (hold) &mdash; fire your weapon<br>
     <b>SHIFT</b> / <b>right click</b> &mdash; homing missile (limited ammo)<br>
+    <b>U</b> &mdash; unleashes your <span class="w">ULTIMATE</span> when charged<br>
     <b>P</b> / <b>ESC</b> &mdash; pause<br><br>
+    <b class="w">Heat:</b> firing continuously heats your cannons &mdash; watch the
+    HEAT meter. At 100% the cannon <b>jams for 2 seconds</b>. Ease off to cool down.<br>
+    <b class="w">Ultimate:</b> kills and gems charge the ULT meter &mdash; when full,
+    press <b>U</b> to unleash a devastating sky-splitting beam.<br><br>
     Shoot chickens for points. Chain kills without getting hit to raise your
     <b>combo multiplier</b> (up to x5).<br>
     Grab <span class="w">weapon pods</span> to equip &amp; upgrade a weapon (max LV 5) —
@@ -180,7 +207,9 @@ table.scores .empty{ color:#5f7fae; letter-spacing:.15em; }
     Watch out for <b>tanks</b> (tough, burst-fire eggs), <b>splitters</b> (crack into
     fast minis), <b>divers</b>, <b>throwers</b> and rare shiny <span class="w">golden chickens</span> (big loot).<br>
     Also collect <b>satellites</b>, <b>missiles</b>, <b>shields</b>, <b>gems</b> and rare <b>extra lives</b>.<br>
-    Dodge the eggs &mdash; and beware the <b>boss every 5th wave</b>.
+    Dodge the eggs &mdash; and beware the <b>boss every 5th wave</b>: four unique
+    bosses (crowned rooster, war mech, brood queen, phantom) rotate, each with
+    their own attacks.
   </div>
   <button class="btn" id="btnHowBack">Back</button>
 </div>
@@ -221,9 +250,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const TAU = Math.PI * 2;
 const PLAY = { minX: -12, maxX: 12, minY: -8, maxY: 10 };
 const PLAYER_Y = -6.8;
-const PLAYER_MIN_Y = -7.2, PLAYER_MAX_Y = -2.2;
+const PLAYER_MIN_Y = -7.2, PLAYER_MAX_Y = 1.6;   // wide vertical band: full freedom to dodge
 const BOTTOM_LINE = -7.0;
-const PLAYER_SPEED = 9.5;
+const PLAYER_SPEED = 10.5;
 const HS_KEY = 'chickenInvaders3D.highScores.v1';
 const SET_KEY = 'chickenInvaders3D.settings.v1';
 const MISSILE_START = 5, MISSILE_MAX = 15;
@@ -236,16 +265,31 @@ const DIFFS = {
   Hard:   { lives: 2, eggRate: 1.20, speed: 1.25, eggSpeed: 7.5, desc: '2 lives — eggs fly fast and furious' },
   Insane: { lives: 1, eggRate: 1.65, speed: 1.55, eggSpeed: 8.5, desc: '1 life — total cluckmageddon' },
 };
-const PTS = { normal: 100, armored: 250, diver: 150, thrower: 200, tank: 400, splitter: 200, mini: 50, golden: 750, boss: 5000, eggShot: 25, gem: 500, podMax: 250 };
+const PTS = { normal: 100, armored: 250, diver: 150, thrower: 200, tank: 400, splitter: 200, mini: 50, golden: 750, boss: 5000, eggShot: 25, gem: 500, podMax: 250, satMax: 300 };
+// heat: per-shot heat added, cool: units shed per second once cooling kicks in.
+// Sustained fire nets positive heat -> the cannon jams at 100 (see Player.addHeat).
 const WEAPONS = [
-  { name: 'ION BLASTER',    color: 0xffe14d, cd: 0.16  },
-  { name: 'NEUTRON GUN',    color: 0xff5252, cd: 0.24  },
-  { name: 'LASER CANNON',   color: 0x4dc3ff, cd: 0.085 },
-  { name: 'LIGHTNING FRYER',color: 0xc06bff, cd: 0.55  },
+  { name: 'ION BLASTER',    color: 0xffe14d, cd: 0.16,  heat: 5,   cool: 16 },
+  { name: 'NEUTRON GUN',    color: 0xff5252, cd: 0.24,  heat: 7,   cool: 16 },
+  { name: 'LASER CANNON',   color: 0x4dc3ff, cd: 0.085, heat: 3.4, cool: 15 },
+  { name: 'LIGHTNING FRYER',color: 0xc06bff, cd: 0.55,  heat: 15,  cool: 18 },
 ];
-const BOSS_NAMES = ['CLUCKTARIUS', 'EGGEMPEROR', 'HENZILLA', 'THE GREAT YOLK', 'FEATHERFIEND', 'PROF. PECKTROL'];
-// each boss incarnation gets its own plumage so repeats feel different
-const BOSS_TINTS = [0xe9edf4, 0xd9e4ff, 0xd8f0dc, 0xecd9f6, 0xffdfd6, 0xfff0c2];
+const HEAT_JAM_TIME = 2.0;    // seconds the cannon is locked after overheating
+const HEAT_JAM_DRAIN = 55;    // heat lost per second while jammed
+const HEAT_COOL_DELAY = 0.45; // no cooling for this long after the last shot
+// ultimate: charged by kills + a slow trickle, unleashed with U
+const ULT_MAX = 100, ULT_PASSIVE = 1.1, ULT_PER_KILL = 7, ULT_PER_BOSS = 40, ULT_PER_GEM = 5;
+const ULT_BEAM_TIME = 1.15, ULT_TICK = 0.1, ULT_TICK_DMG = 5, ULT_BOSS_TICK_DMG = 7;
+// boss archetypes cycle every boss; each gets its own mesh + attack suite
+const BOSS_KIND_ORDER = ['rooster', 'mech', 'queen', 'phantom'];
+const BOSS_KINDS = {
+  rooster: { names: ['CLUCKTARIUS', 'EGGEMPEROR', 'HENZILLA', 'THE GREAT YOLK', 'FEATHERFIEND', 'PROF. PECKTROL'], hpMul: 1.0 },
+  mech:    { names: ['IRON CLUCK-9000', 'STEEL TALON', 'GIGA-CLUCK PRIME'], hpMul: 1.25 },
+  queen:   { names: ['BROOD QUEEN', 'CLUCKTREE EMPRESS', 'LADY LAY-ALOT'], hpMul: 1.05 },
+  phantom: { names: ['PHANTOM ROOSTER', 'WRAITHWING', 'THE PALE CROWN'], hpMul: 0.9 },
+};
+// each rooster incarnation gets its own plumage so repeats feel different
+const ROOSTER_TINTS = [0xe9edf4, 0xd9e4ff, 0xd8f0dc, 0xecd9f6, 0xffdfd6, 0xfff0c2];
 
 /* =====================================================================
    UTILS
@@ -331,10 +375,45 @@ function glowTexture() {
   return t;
 }
 const GLOW_TEX = glowTexture();
+/* speckled shell texture so eggs read as eggs up close, not plain balls */
+function eggTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.fillStyle = '#fff3dd';
+  x.fillRect(0, 0, 64, 64);
+  x.fillStyle = 'rgba(196,150,96,0.55)';
+  for (let i = 0; i < 30; i++) {
+    x.beginPath();
+    x.arc(rand(0, 64), rand(0, 64), rand(0.7, 2.3), 0, TAU);
+    x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+/* horizontal falloff for the ultimate beam: with additive blending the dark
+   edges contribute nothing, so the beam fades like a column of light instead
+   of showing its box silhouette */
+function beamTexture() {
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 8;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 64, 0);
+  g.addColorStop(0, 'rgba(0,0,0,0)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.5)');
+  g.addColorStop(0.5, 'rgba(255,255,255,1)');
+  g.addColorStop(0.65, 'rgba(255,255,255,0.5)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 8);
+  return new THREE.CanvasTexture(c);
+}
+const BEAM_TEX = beamTexture();
 function addGlow(parent, color, scale, x = 0, y = 0, z = 0) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({
     map: GLOW_TEX, color, blending: THREE.AdditiveBlending,
-    depthWrite: false, transparent: true, opacity: 0.85,
+    depthWrite: false, transparent: true, opacity: 0.7,
   }));
   s.scale.setScalar(scale);
   s.position.set(x, y, z);
@@ -347,7 +426,7 @@ const MAT = {
   neutron:  new THREE.MeshBasicMaterial({ color: 0xff5252 }),
   laser:    new THREE.MeshBasicMaterial({ color: 0x4dc3ff, blending: THREE.AdditiveBlending, depthWrite: false }),
   missile:  new THREE.MeshStandardMaterial({ color: 0xd8dee8, metalness: 0.35, roughness: 0.35, flatShading: true }),
-  egg:      new THREE.MeshStandardMaterial({ color: 0xfff3dd, roughness: 0.6, flatShading: true }),
+  egg:      new THREE.MeshStandardMaterial({ color: 0xfff3dd, roughness: 0.6, flatShading: true, map: eggTexture() }),
   beak:     new THREE.MeshStandardMaterial({ color: 0xff9a2e, roughness: 0.5, flatShading: true }),
   comb:     new THREE.MeshStandardMaterial({ color: 0xe83b3b, roughness: 0.5, flatShading: true }),
   eyeW:     new THREE.MeshBasicMaterial({ color: 0xffffff }),
@@ -360,7 +439,7 @@ const MAT = {
   shipHull: new THREE.MeshStandardMaterial({ color: 0xaebfd4, metalness: 0.35, roughness: 0.35, flatShading: true }),
   shipDark: new THREE.MeshStandardMaterial({ color: 0x33415c, metalness: 0.3, roughness: 0.45, flatShading: true }),
   cockpit:  new THREE.MeshStandardMaterial({ color: 0x57e6ff, metalness: 0.2, roughness: 0.15, emissive: 0x1a7d99, flatShading: true }),
-  engine:   new THREE.MeshBasicMaterial({ color: 0x66c8ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9 }),
+  engine:   new THREE.MeshBasicMaterial({ color: 0x66c8ff, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.75 }),
   sat:      new THREE.MeshStandardMaterial({ color: 0x57e6ff, metalness: 0.4, roughness: 0.3, emissive: 0x0d4b5e, flatShading: true }),
   shieldPU: new THREE.MeshStandardMaterial({ color: 0x57e6ff, transparent: true, opacity: 0.65, emissive: 0x1a7d99, flatShading: true }),
   lifePU:   new THREE.MeshStandardMaterial({ color: 0x53d769, roughness: 0.4, emissive: 0x114d1f, flatShading: true }),
@@ -390,6 +469,9 @@ function buildShip() {
   const cockpit = new THREE.Mesh(GEO.shipCockpit, MAT.cockpit);
   cockpit.position.set(0, 0.3, 0.16);
   g.add(cockpit);
+  // red/green nav lights on the wing tips — reads as a real aircraft at a glance
+  addGlow(g, 0xff4455, 0.3, -1.3, -0.22, -0.3);
+  addGlow(g, 0x55ff99, 0.3, 1.3, -0.22, -0.3);
   const glow = new THREE.Mesh(GEO.engine, MAT.engine.clone());
   glow.position.y = -0.95;
   glow.rotation.x = Math.PI;           // point downward
@@ -493,8 +575,17 @@ function buildChicken(type, tint) {
   return { group: g, bodyMat, wings };
 }
 
-function buildBossMesh(num) {
-  const built = buildChicken('armored', BOSS_TINTS[(num - 1) % BOSS_TINTS.length]);
+/* Four distinct boss chassis, one per archetype. All return
+   { group, bodyMat, wings, ... } so Boss can animate/flash them. */
+function buildBossMesh(kind, num) {
+  if (kind === 'mech') return buildMechBoss(num);
+  if (kind === 'queen') return buildQueenBoss(num);
+  if (kind === 'phantom') return buildPhantomBoss(num);
+  return buildRoosterBoss(num);   // classic crowned rooster
+}
+
+function buildRoosterBoss(num) {
+  const built = buildChicken('armored', ROOSTER_TINTS[(num - 1) % ROOSTER_TINTS.length]);
   const g = built.group;
   g.scale.setScalar(2.35 + Math.min(num, 6) * 0.08);
   const crown = new THREE.Mesh(GEO.crown, MAT.crown);
@@ -506,6 +597,110 @@ function buildBossMesh(num) {
     s.position.set(Math.cos(a) * 0.4, 1.14, 0.2 + Math.sin(a) * 0.4);
     g.add(s);
   }
+  return built;
+}
+
+function buildMechBoss(num) {
+  //Iron Cluck-9000: riveted hull, glowing visor, shoulder egg-mortars, chicken crest
+  const g = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: 0x8a93a6, metalness: 0.65, roughness: 0.32, flatShading: true, emissive: 0x000000 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x39415a, metalness: 0.55, roughness: 0.42, flatShading: true });
+  const visorMat = new THREE.MeshStandardMaterial({ color: 0xff4040, emissive: 0xff1a1a, emissiveIntensity: 1.6, flatShading: true });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.15, 0.95), hullMat);
+  g.add(body);
+  // pale breast plate — it is still a chicken, deep down
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8),
+    new THREE.MeshStandardMaterial({ color: 0xf4e9d8, roughness: 0.6, flatShading: true }));
+  chest.position.set(0, -0.18, 0.4);
+  chest.scale.set(1, 0.9, 0.62);
+  g.add(chest);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.55, 0.7), darkMat);
+  head.position.set(0, 0.92, 0.05);
+  g.add(head);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.16, 0.12), visorMat);
+  visor.position.set(0, 0.95, 0.4);
+  g.add(visor);
+  for (let i = 0; i < 3; i++) {           // red crest spikes
+    const c = new THREE.Mesh(GEO.comb, MAT.comb);
+    c.position.set((i - 1) * 0.24, 1.3, 0.05);
+    c.scale.setScalar(1.5);
+    g.add(c);
+  }
+  const wings = [];
+  for (const s of [-1, 1]) {
+    const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.36, 0.5, 8), darkMat);
+    shoulder.position.set(s * 0.98, 0.42, 0);
+    g.add(shoulder);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.72, 8), MAT.helmet);
+    barrel.position.set(s * 0.98, -0.05, 0.22);
+    barrel.rotation.x = 0.45;
+    g.add(barrel);
+    const pivot = new THREE.Group();       // fin panels that "flap"
+    pivot.position.set(s * 0.82, 0.1, -0.25);
+    const w = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.06), darkMat);
+    w.position.x = s * 0.3;
+    pivot.add(w);
+    g.add(pivot);
+    wings.push(pivot);
+  }
+  const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 4), MAT.helmet);
+  ant.position.set(0.3, 1.42, 0);
+  g.add(ant);
+  const blink = addGlow(g, 0xff5252, 0.55, 0.3, 1.7, 0);
+  g.scale.setScalar(2.05 + Math.min(num, 6) * 0.06);
+  return { group: g, bodyMat: hullMat, wings, blink };
+}
+
+function buildQueenBoss(num) {
+  // Brood Queen: enormous violet hen with a glowing egg-sack and a double crown
+  const built = buildChicken('normal', 0xd9b8f0);
+  const g = built.group;
+  g.scale.setScalar(2.55 + Math.min(num, 6) * 0.07);
+  const sac = new THREE.Mesh(new THREE.SphereGeometry(0.62, 12, 10),
+    new THREE.MeshStandardMaterial({ color: 0xfff3dd, roughness: 0.5, flatShading: true, emissive: 0x2b1c08 }));
+  sac.position.set(0, -0.5, -0.28);
+  sac.scale.set(1.15, 0.95, 1);
+  g.add(sac);
+  for (let i = 0; i < 3; i++) {           // eggs peeking out of the sack
+    const e = new THREE.Mesh(GEO.egg, MAT.egg);
+    e.position.set((i - 1) * 0.3, -0.72, 0.18);
+    e.scale.setScalar(0.5);
+    g.add(e);
+  }
+  const crown = new THREE.Mesh(GEO.crown, MAT.crown);
+  crown.position.set(0, 0.95, 0.2);
+  crown.scale.setScalar(1.25);
+  g.add(crown);
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * TAU;
+    const s = new THREE.Mesh(GEO.crownSpike, MAT.crown);
+    s.position.set(Math.cos(a) * 0.5, 1.24, 0.2 + Math.sin(a) * 0.5);
+    g.add(s);
+  }
+  addGlow(g, 0xffd75e, 1.4, 0, 1.05, 0.2);
+  return built;
+}
+
+function buildPhantomBoss(num) {
+  // Phantom Rooster: translucent, self-glowing spectre with a ghost tail
+  const built = buildChicken('armored', 0xb9a6e8);
+  const g = built.group;
+  built.bodyMat.transparent = true;
+  built.bodyMat.opacity = 0.55;
+  built.bodyMat.depthWrite = false;
+  g.scale.setScalar(2.3 + Math.min(num, 6) * 0.07);
+  addGlow(g, 0xc06bff, 2.4, 0, 0.2, 0);
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.15, 8),
+    new THREE.MeshBasicMaterial({ color: 0x8a6ad0, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+  tail.position.set(0, -0.9, 0);
+  tail.rotation.x = Math.PI;
+  g.add(tail);
+  const halo = new THREE.Mesh(GEO.band,
+    new THREE.MeshStandardMaterial({ color: 0xc06bff, emissive: 0x7a3fd0, emissiveIntensity: 1.3, flatShading: true }));
+  halo.position.set(0, 1.18, 0.1);
+  halo.rotation.x = Math.PI / 2;
+  g.add(halo);
   return built;
 }
 
@@ -616,6 +811,20 @@ class AudioSys {
     this._tone('sawtooth', 62, 30, 0.9, 0.2);
     this._noise(0.8, 0.12, 'lowpass', 900, 120);
   }
+  sfxOverheat() {
+    this._noise(0.5, 0.16, 'highpass', 3200, 500);
+    this._tone('square', 880, 220, 0.28, 0.12);
+    this._tone('square', 660, 160, 0.34, 0.1, 0.13);
+  }
+  sfxUltimate() {
+    this._tone('sawtooth', 180, 1500, 0.5, 0.15);
+    this._tone('sawtooth', 90, 750, 0.62, 0.12, 0.06);
+    this._noise(0.75, 0.2, 'bandpass', 350, 4200);
+  }
+  sfxTeleport() {
+    this._tone('sine', 1300, 260, 0.2, 0.1);
+    this._noise(0.16, 0.08, 'bandpass', 2400, 700);
+  }
   sfxWaveClear() {
     const n = [523.25, 659.25, 783.99, 1046.5];
     n.forEach((f, i) => this._tone('triangle', f, f, 0.16, 0.11, i * 0.11));
@@ -715,15 +924,18 @@ class Starfield {
   constructor(scene) {
     this.layers = [];
     const defs = [
-      { n: 280, z: -14, size: 0.07, spd: 0.5, color: 0x8fa3cc, op: 0.8 },
-      { n: 200, z: -24, size: 0.11, spd: 1.0, color: 0xb9ccf2, op: 0.9 },
-      { n: 130, z: -38, size: 0.18, spd: 1.8, color: 0xffffff, op: 1.0 },
+      { n: 280, z: -14, size: 0.07, spd: 0.5,  color: 0x8fa3cc, op: 0.8,  yr: 13 },
+      { n: 200, z: -24, size: 0.11, spd: 1.0,  color: 0xb9ccf2, op: 0.9,  yr: 13 },
+      { n: 130, z: -38, size: 0.18, spd: 1.8,  color: 0xffffff, op: 1.0,  yr: 13 },
+      // faint distant dust layer — cheap depth cue (one extra draw call)
+      { n: 170, z: -65, size: 0.05, spd: 0.22, color: 0x66779f, op: 0.75, yr: 27 },
     ];
     for (const d of defs) {
       const pos = new Float32Array(d.n * 3);
+      const xr = d.yr * 2.6;   // deeper layers need a wider spread to fill the view
       for (let i = 0; i < d.n; i++) {
-        pos[i * 3] = rand(-34, 34);
-        pos[i * 3 + 1] = rand(-13, 13);
+        pos[i * 3] = rand(-xr, xr);
+        pos[i * 3 + 1] = rand(-d.yr, d.yr);
         pos[i * 3 + 2] = d.z + rand(-2, 2);
       }
       const geo = new THREE.BufferGeometry();
@@ -734,7 +946,7 @@ class Starfield {
       });
       const pts = new THREE.Points(geo, mat);
       scene.add(pts);
-      this.layers.push({ pts, pos, spd: d.spd, n: d.n });
+      this.layers.push({ pts, pos, spd: d.spd, n: d.n, yMin: -d.yr, ySpan: d.yr * 2 });
     }
     this.nebulas = [];
     const nebDefs = [
@@ -789,6 +1001,13 @@ class Starfield {
       new THREE.MeshStandardMaterial({ color: 0x8891a0, roughness: 1 }));
     this.moon.position.set(17.5, -6.5, -52);
     scene.add(this.moon);
+    // soft atmosphere halo around the gas giant + a distant sun glare:
+    // two sprites that add a lot of depth for almost nothing
+    const atmo = addGlow(scene, 0x6a86d8, 27,
+      this.planet.position.x, this.planet.position.y, this.planet.position.z - 1);
+    atmo.material.opacity = 0.32;
+    const sun = addGlow(scene, 0xfff2d0, 8, 27, 12.5, -92);
+    sun.material.opacity = 0.75;
   }
   update(dt) {
     this.planet.rotation.y += 0.03 * dt;
@@ -797,7 +1016,7 @@ class Starfield {
       const p = L.pos;
       for (let i = 1; i < p.length; i += 3) {
         p[i] -= L.spd * dt;
-        if (p[i] < -13) p[i] += 26;
+        if (p[i] < L.yMin) p[i] += L.ySpan;
       }
       L.pts.geometry.attributes.position.needsUpdate = true;
     }
@@ -1028,16 +1247,56 @@ class Egg {
     this.vx = 0; this.vy = 0;
     this.r = 0.3;
     this.spin = 0;
+    // special variants (used by boss attacks)
+    this.fuse = 0;          // >0: timed mine — explodes into a radial burst
+    this.home = 0;          // >0: steering rate (rad/s) toward the player
+    this.life = 0;          // homing seconds remaining
+    this.orbit = false;     // driven by a boss (Brood Queen egg shield)
+    this.orbitBoss = null;
+    this.orbitPhase = 0;
   }
-  spawn(x, y, vx, vy) {
+  spawn(x, y, vx, vy, opts = {}) {
     this.active = true;
     this.mesh.visible = true;
     this.mesh.position.set(x, y, 0);
+    this.mesh.scale.setScalar(1);
     this.vx = vx; this.vy = vy;
     this.spin = rand(-4, 4);
+    this.fuse = opts.fuse || 0;
+    this.home = opts.home || 0;
+    this.life = opts.life || 0;
+    this.orbit = false;
+    this.orbitBoss = null;
   }
-  despawn() { this.active = false; this.mesh.visible = false; }
-  update(dt) {
+  despawn() { this.active = false; this.mesh.visible = false; this.mesh.scale.setScalar(1); }
+  update(dt, game) {
+    if (this.orbit) {
+      // the owning boss drives the position; drop out if it died or left the fight
+      if (!this.orbitBoss || this.orbitBoss.dead || this.orbitBoss.state !== 'fight') {
+        this.orbit = false; this.orbitBoss = null;
+        this.vx = 0; this.vy = -2;
+      } else return;
+    }
+    if (this.fuse > 0) {
+      this.fuse -= dt;
+      if (this.fuse <= 0) { game.eggExplode(this); return; }
+      // pulse faster and faster as the fuse burns down
+      const urgency = 1 + (1.6 - Math.min(this.fuse, 1.6)) * 1.6;
+      this.mesh.scale.setScalar(1 + Math.sin(game.time * 16 * urgency) * 0.2);
+    }
+    if (this.home > 0 && this.life > 0 && !game.dying && game.player) {
+      this.life -= dt;
+      const pl = game.player;
+      const want = Math.atan2(pl.y - this.mesh.position.y, pl.x - this.mesh.position.x);
+      let cur = Math.atan2(this.vy, this.vx);
+      let diff = want - cur;
+      while (diff > Math.PI) diff -= TAU;
+      while (diff < -Math.PI) diff += TAU;
+      cur += clamp(diff, -this.home * dt, this.home * dt);
+      const sp = Math.hypot(this.vx, this.vy) || 1;
+      this.vx = Math.cos(cur) * sp;
+      this.vy = Math.sin(cur) * sp;
+    }
     const p = this.mesh.position;
     p.x += this.vx * dt;
     p.y += this.vy * dt;
@@ -1233,7 +1492,7 @@ class Chicken {
     this.group.rotation.z = Math.sin(t * 1.4 + this.phase) * 0.07;
   }
   damage(d) {
-    if (this.dead) return;
+    if (this.dead) return false;
     this.hp -= d;
     this.flash = 1;
     if (this.hp <= 0) {
@@ -1242,6 +1501,7 @@ class Chicken {
       this.game.audio.sfxHit();
       this.game.particles.burst(this.x, this.y, { count: 4, color: 'yellow', speed: 3, life: 0.3, grav: 2 });
     }
+    return true;
   }
   destroy() {
     this.dead = true;
@@ -1281,6 +1541,10 @@ class Player {
     this.fireCd = 0;
     this.satCd = 0;
     this.missileCd = 0;
+    this.heat = 0;
+    this.heatJam = 0;
+    this.coolT = 0;
+    this.ult = 0;
     for (const s of this.sats) this.game.scene.remove(s.mesh);
     this.sats = [];
   }
@@ -1301,10 +1565,12 @@ class Player {
     if (inp.held('KeyD', 'ArrowRight')) ax += 1;
     if (inp.held('KeyW', 'ArrowUp')) ay += 1;
     if (inp.held('KeyS', 'ArrowDown')) ay -= 1;
-    this.vx = ax * PLAYER_SPEED;
+    // normalize diagonals so weaving at 45° isn't faster than moving straight
+    const il = 1 / Math.max(1, Math.hypot(ax, ay));
+    this.vx = ax * PLAYER_SPEED * il;
     const p = this.group.position;
     p.x = clamp(p.x + this.vx * dt, PLAY.minX + 0.6, PLAY.maxX - 0.6);
-    p.y = clamp(p.y + ay * PLAYER_SPEED * 0.85 * dt, PLAYER_MIN_Y, PLAYER_MAX_Y);
+    p.y = clamp(p.y + ay * PLAYER_SPEED * 0.9 * il * dt, PLAYER_MIN_Y, PLAYER_MAX_Y);
     // banking + pitch while climbing/diving
     this.group.rotation.z = lerp(this.group.rotation.z, -this.vx * 0.055, 1 - Math.pow(0.001, dt));
     this.group.rotation.x = lerp(this.group.rotation.x, Math.sin(t * 1.7) * 0.03 - ay * 0.14, 1 - Math.pow(0.001, dt));
@@ -1336,21 +1602,55 @@ class Player {
       s.mesh.position.set(p.x + Math.cos(a) * 1.35, p.y + 0.3 + Math.sin(a) * 0.45, 0.3);
       s.mesh.rotation.y += 3 * dt;
     }
-    // firing
+    // ---- cannon heat: continuous fire builds heat, 100% jams the cannon ----
+    const wdef = WEAPONS[this.weapon];
+    if (this.heatJam > 0) {
+      this.heatJam -= dt;
+      this.heat = Math.max(0, this.heat - HEAT_JAM_DRAIN * dt);
+      if (this.heatJam <= 0 && this.heat <= 0) this.heatJam = 0;
+    } else if (this.coolT > 0) {
+      this.coolT -= dt;
+    } else if (this.heat > 0) {
+      this.heat = Math.max(0, this.heat - wdef.cool * dt);
+    }
+    // ultimate trickle-charge (kills and gems add more)
+    this.ult = Math.min(ULT_MAX, this.ult + ULT_PASSIVE * dt);
+    g.ui.setHeat(this.heat, this.heatJam > 0);
+    g.ui.setUlt(this.ult);
+
+    // firing (blocked while the cannon is jammed from overheating)
     this.fireCd -= dt;
     this.satCd -= dt;
     this.missileCd -= dt;
-    if (inp.held('Space') && this.fireCd <= 0) this.fireWeapon(p.x, p.y + 0.9, false);
-    if (this.sats.length && this.satCd <= 0) {
+    const jammed = this.heatJam > 0;
+    if (!jammed && inp.held('Space') && this.fireCd <= 0) this.fireWeapon(p.x, p.y + 0.9, false);
+    if (!jammed && this.sats.length && this.satCd <= 0) {
       const s = this.sats[0];
       this.fireWeapon(s.mesh.position.x, s.mesh.position.y + 0.3, true);
-      this.satCd = WEAPONS[this.weapon].cd * 1.7;
+      this.satCd = wdef.cd * 1.7;
     }
+  }
+  addHeat(n) {
+    this.heat = Math.min(100, this.heat + n);
+    this.coolT = HEAT_COOL_DELAY;
+    if (this.heat >= 100 && this.heatJam <= 0) {
+      this.heatJam = HEAT_JAM_TIME;
+      this.game.audio.sfxOverheat();
+      this.game.ui.popup(this.x, this.y + 1.6, 'OVERHEATED!', '#ff5252');
+      this.game.particles.burst(this.x, this.y + 0.6,
+        { count: 10, color: 'red', speed: 3.5, life: 0.5, grav: -1, size: 1 });
+    }
+  }
+  addUlt(n) {
+    this.ult = Math.min(ULT_MAX, this.ult + n);
   }
   fireWeapon(x, y, fromSat) {
     const g = this.game;
     const w = this.weapon, lvl = this.weaponLvl;
-    this.fireCd = WEAPONS[w].cd * (fromSat ? 1.7 : 1);
+    // only the ship's own shot consumes the main cooldown — satellite shots
+    // have their own satCd timer and must not lock the player out of firing
+    if (!fromSat) this.fireCd = WEAPONS[w].cd;
+    this.addHeat(WEAPONS[w].heat);
     g.stats.shots++;
     switch (w) {
       case 0: { // Ion blaster: 1-5 forward shots
@@ -1394,33 +1694,45 @@ class Player {
   fireMissile() {
     const g = this.game;
     if (this.missiles <= 0 || this.missileCd > 0) return;
+    // find a free launcher slot FIRST — never consume ammo with nothing to show for it
+    let slot = null;
+    for (const m of g.missilePool) if (!m.active) { slot = m; break; }
+    if (!slot) return;
     this.missiles--;
     this.missileCd = 0.45;
-    for (const m of g.missilePool) {
-      if (!m.active) { m.spawn(this.x, this.y + 0.6); g.audio.sfxMissile(); break; }
-    }
+    slot.spawn(this.x, this.y + 0.6);
+    g.audio.sfxMissile();
     g.ui.setMissiles(this.missiles);
   }
 }
 
 /* =====================================================================
-   BOSS — giant crowned chicken with 3 phases
+   BOSS — four archetypes, each with its own chassis and attack suite.
+   rooster: classic crowned chicken (fans, swoop dashes, radial bursts)
+   mech:    iron war machine (aimed bursts, spiral minigun, egg mines)
+   queen:   brood matriarch (homing eggs, summons, orbiting egg shield)
+   phantom: spectre (teleports, rotating double streams, blink bursts)
    ===================================================================== */
 class Boss {
   constructor(game, num) {
     this.game = game;
     this.num = num;
-    this.maxHp = 60 + num * 40;
+    this.kind = BOSS_KIND_ORDER[(num - 1) % BOSS_KIND_ORDER.length];
+    const K = BOSS_KINDS[this.kind];
+    const app = Math.floor((num - 1) / BOSS_KIND_ORDER.length);  // appearance # for this kind
+    this.name = K.names[app % K.names.length] +
+      (app >= K.names.length ? ' MK' + (Math.floor(app / K.names.length) + 1) : '');
+    this.maxHp = Math.round((60 + num * 40) * K.hpMul);
     this.hp = this.maxHp;
     this.r = 2.1;
     this.dead = false;
     this.state = 'intro';           // intro -> fight -> dying
-    const built = buildBossMesh(num);
+    const built = buildBossMesh(this.kind, num);
     this.group = built.group;
     this.bodyMat = built.bodyMat;
     this.wings = built.wings;
-    this.name = BOSS_NAMES[(num - 1) % BOSS_NAMES.length] +
-      (num > BOSS_NAMES.length ? ' MK' + Math.ceil(num / BOSS_NAMES.length) : '');
+    this.blink = built.blink || null;
+    this.baseScale = this.group.scale.x;
     this.x = 0;
     this.y = 13.5;
     this.anchorY = 5.6;
@@ -1435,6 +1747,16 @@ class Boss {
     this.lastPhase = 1;
     this.flash = 0;
     this.t = 0;
+    // attack-suite state
+    this.burst = null;       // { left, cd, aimed } rapid-fire queues (mech)
+    this.burstCd = 1;
+    this.spinCd = 0;
+    this.spiralA = rand(0, TAU);
+    this.tpCd = 2.2;         // phantom teleport timer
+    this.tpAnim = 0;
+    this.trailCd = 0;
+    this.orbitCd = 0;
+    this.orbitCounter = 0;
     this.group.position.set(this.x, this.y, 0);
     game.scene.add(this.group);
   }
@@ -1451,14 +1773,14 @@ class Boss {
     const flap = Math.sin(t * 4) * 0.55;
     this.wings[0].rotation.z = flap;
     this.wings[1].rotation.z = -flap;
-    const g = this.game, pl = g.player;
+    if (this.blink) this.blink.scale.setScalar(0.4 + Math.abs(Math.sin(this.t * 6)) * 0.4);
     if (this.state === 'intro') {
       this.y = lerp(this.y, this.anchorY, 1 - Math.pow(0.2, dt));
       if (this.y < this.anchorY + 0.3) {
         this.y = this.anchorY;
         this.state = 'fight';
-        g.audio.sfxRoar();
-        g.shake(0.5, 0.35);
+        this.game.audio.sfxRoar();
+        this.game.shake(0.5, 0.35);
       }
     } else if (this.state === 'fight') {
       const ph = this.phase();
@@ -1466,83 +1788,310 @@ class Boss {
         // phase change: shockwave, wipe the screen of eggs, brief invulnerability
         this.lastPhase = ph;
         this.phaseLock = 0.7;
+        this.burst = null;
         for (const e of this.game.eggPool) e.despawn();
         this.game.particles.ring(this.x, this.y, 0xff5bd6, 5.5, 0.6);
         this.game.particles.flashAt(this.x, this.y, 60);
         this.game.shake(0.6, 0.4);
         this.game.audio.sfxRoar();
       }
-      if (this.dashing) {
-        // phase-2 swoop across the screen, dropping eggs
-        this.x += this.vx * dt;
-        this.y += this.vy * dt;
-        this.vy += 2.2 * dt;
-        this.dropCd -= dt;
-        if (this.dropCd <= 0 && pl) {
-          this.dropCd = 0.16;
-          g.throwAimedEgg(this.x, this.y - 1, 0.75);
-        }
-        if (this.y < -4 || this.x < PLAY.minX - 2 || this.x > PLAY.maxX + 2 || this.vy > 6) {
-          this.dashing = false;
-        }
-      } else {
-        // cruise: sway along the top
-        const targetX = Math.sin(this.t * 0.55) * 5.5;
-        this.x = lerp(this.x, targetX, 1 - Math.pow(0.05, dt));
-        this.y = lerp(this.y, this.anchorY + Math.sin(this.t * 1.2) * 0.35, 1 - Math.pow(0.05, dt));
-        this.attackCd -= dt;
-        const cdMul = this.frac < 0.18 ? 0.6 : 1;   // enrage: last 18% of HP attacks 66% faster
-        if (this.attackCd <= 0) {
-          if (ph === 1) {
-            // egg barrage fan aimed around the player
-            const base = pl ? Math.atan2(pl.y - this.y, pl.x - this.x) : -Math.PI / 2;
-            const n = 5;
-            for (let i = 0; i < n; i++) {
-              const a = base + (i - (n - 1) / 2) * 0.22;
-              g.throwEgg(this.x, this.y - 1.2, Math.cos(a) * g.diff.eggSpeed, Math.sin(a) * g.diff.eggSpeed);
-            }
-            this.attackCd = Math.max(1.6 - this.num * 0.08, 0.95) * cdMul;
-          } else if (ph === 2) {
-            // launch a swooping dash
-            this.dashing = true;
-            this.dir = pl ? Math.sign(pl.x - this.x) || 1 : 1;
-            this.vx = this.dir * (8.5 + Math.min(this.num, 6) * 0.6);
-            this.vy = -3.6;
-            this.dropCd = 0;
-            this.attackCd = 3.2 * cdMul;
-            g.audio.sfxEgg();
-          } else {
-            // phase 3: radial egg burst
-            const n = 14 + Math.min(this.num, 4) * 2;
-            for (let i = 0; i < n; i++) {
-              const a = (i / n) * TAU + this.t;
-              g.throwEgg(this.x, this.y - 0.8, Math.cos(a) * 5, Math.sin(a) * 5);
-            }
-            g.audio.sfxEgg();
-            this.attackCd = 2.6 * cdMul;
-          }
-        }
-        if (ph === 3) {
-          this.summonCd -= dt;
-          if (this.summonCd <= 0 && g.chickens.length < 6) {
-            this.summonCd = 6.5;
-            for (let i = 0; i < 3; i++) {
-              const c = new Chicken(g, 'diver', rand(-8, 8), rand(6, 8), true);
-              c.state = 'dive';
-              c.dvx = rand(-3, 3);
-              c.dvy = -5;
-              g.chickens.push(c);
-            }
-            g.audio.sfxRoar();
-          }
-        }
-      }
+      if (this.kind === 'rooster') this.roosterAI(dt, ph);
+      else if (this.kind === 'mech') this.mechAI(dt, ph);
+      else if (this.kind === 'queen') this.queenAI(dt, ph);
+      else this.phantomAI(dt, ph);
     }
     this.group.position.set(this.x, this.y, 0);
     this.group.rotation.z = Math.sin(t * 0.9) * 0.08;
   }
+  /* ---------- shared helpers ---------- */
+  runBurst(dt) {
+    if (!this.burst) return;
+    this.burst.cd -= dt;
+    if (this.burst.cd <= 0) {
+      this.burst.cd = 0.13;
+      const g = this.game;
+      if (this.burst.aimed) g.throwAimedEgg(this.x, this.y - 1.2, 1.1);
+      else g.throwEgg(this.x, this.y - 1.2, rand(-2, 2), -g.diff.eggSpeed);
+      this.burst.left--;
+      if (this.burst.left <= 0) this.burst = null;
+    }
+  }
+  summonDivers() {
+    const g = this.game;
+    for (let i = 0; i < 3; i++) {
+      const c = new Chicken(g, 'diver', rand(-8, 8), rand(6, 8), true);
+      c.state = 'dive';
+      c.dvx = rand(-3, 3);
+      c.dvy = -5;
+      g.chickens.push(c);
+    }
+    g.audio.sfxRoar();
+  }
+  /* ---------- ROOSTER: the classic ---------- */
+  roosterAI(dt, ph) {
+    const g = this.game, pl = g.player;
+    if (this.dashing) {
+      // phase-2 swoop across the screen, dropping eggs
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      this.vy += 2.2 * dt;
+      this.dropCd -= dt;
+      if (this.dropCd <= 0 && pl) {
+        this.dropCd = 0.16;
+        g.throwAimedEgg(this.x, this.y - 1, 0.75);
+      }
+      if (this.y < -4 || this.x < PLAY.minX - 2 || this.x > PLAY.maxX + 2 || this.vy > 6) {
+        this.dashing = false;
+      }
+      return;
+    }
+    // cruise: sway along the top
+    const targetX = Math.sin(this.t * 0.55) * 5.5;
+    this.x = lerp(this.x, targetX, 1 - Math.pow(0.05, dt));
+    this.y = lerp(this.y, this.anchorY + Math.sin(this.t * 1.2) * 0.35, 1 - Math.pow(0.05, dt));
+    this.attackCd -= dt;
+    const cdMul = this.frac < 0.18 ? 0.6 : 1;   // enrage: last 18% of HP attacks 66% faster
+    if (this.attackCd <= 0) {
+      if (ph === 1) {
+        // egg barrage fan aimed around the player
+        const base = pl ? Math.atan2(pl.y - this.y, pl.x - this.x) : -Math.PI / 2;
+        const n = 5;
+        for (let i = 0; i < n; i++) {
+          const a = base + (i - (n - 1) / 2) * 0.22;
+          g.throwEgg(this.x, this.y - 1.2, Math.cos(a) * g.diff.eggSpeed, Math.sin(a) * g.diff.eggSpeed);
+        }
+        g.audio.sfxEgg();
+        this.attackCd = Math.max(1.6 - this.num * 0.08, 0.95) * cdMul;
+      } else if (ph === 2) {
+        // launch a swooping dash
+        this.dashing = true;
+        this.dir = pl ? Math.sign(pl.x - this.x) || 1 : 1;
+        this.vx = this.dir * (8.5 + Math.min(this.num, 6) * 0.6);
+        this.vy = -3.6;
+        this.dropCd = 0;
+        this.attackCd = 3.2 * cdMul;
+        g.audio.sfxEgg();
+      } else {
+        // phase 3: radial egg burst
+        const n = 14 + Math.min(this.num, 4) * 2;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * TAU + this.t;
+          g.throwEgg(this.x, this.y - 0.8, Math.cos(a) * 5, Math.sin(a) * 5);
+        }
+        g.audio.sfxEgg();
+        this.attackCd = 2.6 * cdMul;
+      }
+    }
+    if (ph === 3) {
+      this.summonCd -= dt;
+      if (this.summonCd <= 0 && g.chickens.length < 6) {
+        this.summonCd = 6.5;
+        this.summonDivers();
+      }
+    }
+  }
+  /* ---------- MECH: bursts, spiral minigun, egg mines ---------- */
+  mechAI(dt, ph) {
+    const g = this.game;
+    const targetX = Math.sin(this.t * 0.5) * 5.0;
+    this.x = lerp(this.x, targetX, 1 - Math.pow(0.05, dt));
+    this.y = lerp(this.y, this.anchorY + Math.sin(this.t * 1.1) * 0.3, 1 - Math.pow(0.05, dt));
+    this.attackCd -= dt;
+    const cdMul = this.frac < 0.18 ? 0.6 : 1;
+    if (ph === 1) {
+      // aimed three-round bursts from the shoulder mortars
+      if (this.attackCd <= 0) {
+        this.attackCd = 2.0 * cdMul;
+        this.burst = { left: 3, cd: 0, aimed: true };
+      }
+      this.runBurst(dt);
+    } else if (ph === 2) {
+      // rotating spiral minigun stream + the odd burst
+      this.spinCd -= dt;
+      if (this.spinCd <= 0) {
+        this.spinCd = 0.11 * cdMul;
+        this.spiralA += 0.55;
+        g.throwEgg(this.x, this.y - 1, Math.cos(this.spiralA) * 5.2, Math.sin(this.spiralA) * 5.2);
+      }
+      if (this.attackCd <= 0) {
+        this.attackCd = 2.6 * cdMul;
+        this.burst = { left: 2, cd: 0, aimed: true };
+      }
+      this.runBurst(dt);
+    } else {
+      // egg mines that hang in the air, then burst into radial shrapnel
+      if (this.attackCd <= 0) {
+        this.attackCd = 1.5 * cdMul;
+        g.throwEgg(this.x + rand(-1, 1), this.y - 1.4, rand(-0.6, 0.6), -1.1, { fuse: 1.6 });
+        g.throwEgg(this.x + rand(-2.5, 2.5), this.y - 1.4, rand(-0.6, 0.6), -1.1, { fuse: rand(1.2, 2.0) });
+        g.audio.sfxEgg();
+      }
+      this.burstCd -= dt;
+      if (this.burstCd <= 0) {
+        this.burstCd = 1.8 * cdMul;
+        this.burst = { left: 3, cd: 0.4, aimed: true };
+      }
+      this.runBurst(dt);
+    }
+  }
+  /* ---------- QUEEN: homing eggs, summons, orbiting egg shield ---------- */
+  queenAI(dt, ph) {
+    const g = this.game, pl = g.player;
+    const targetX = Math.sin(this.t * 0.45) * 4.5;
+    this.x = lerp(this.x, targetX, 1 - Math.pow(0.05, dt));
+    this.y = lerp(this.y, this.anchorY + Math.sin(this.t * 1.3) * 0.35, 1 - Math.pow(0.05, dt));
+    this.attackCd -= dt;
+    const cdMul = this.frac < 0.18 ? 0.65 : 1;
+    if (ph === 1) {
+      // pairs of homing eggs that curve after the ship
+      if (this.attackCd <= 0) {
+        this.attackCd = 2.3 * cdMul;
+        for (const s of [-1, 1]) {
+          g.throwEgg(this.x + s * 1.2, this.y - 0.8, s * 1.5, -g.diff.eggSpeed * 0.75,
+            { home: 2.3, life: 2.8 });
+        }
+        g.audio.sfxEgg();
+      }
+    } else if (ph === 2) {
+      // aimed fan + chicken summons
+      if (this.attackCd <= 0) {
+        this.attackCd = 2.5 * cdMul;
+        const base = pl ? Math.atan2(pl.y - this.y, pl.x - this.x) : -Math.PI / 2;
+        for (let i = 0; i < 3; i++) {
+          const a = base + (i - 1) * 0.3;
+          g.throwEgg(this.x, this.y - 1.2, Math.cos(a) * g.diff.eggSpeed, Math.sin(a) * g.diff.eggSpeed);
+        }
+        g.audio.sfxEgg();
+      }
+      this.summonCd -= dt;
+      if (this.summonCd <= 0 && g.chickens.length < 6) {
+        this.summonCd = 7.5;
+        this.summonDivers();
+      }
+    } else {
+      // orbiting egg shield soaks your shots + homing eggs + occasional summons
+      this.manageOrbitEggs(dt);
+      if (this.attackCd <= 0) {
+        this.attackCd = 2.8 * cdMul;
+        g.throwEgg(this.x, this.y - 0.8, rand(-2, 2), -g.diff.eggSpeed * 0.7,
+          { home: 2.0, life: 2.4 });
+        g.audio.sfxEgg();
+      }
+      this.summonCd -= dt;
+      if (this.summonCd <= 0 && g.chickens.length < 5) {
+        this.summonCd = 9;
+        this.summonDivers();
+      }
+    }
+  }
+  manageOrbitEggs(dt) {
+    const g = this.game;
+    let live = 0;
+    for (const e of g.eggPool) if (e.active && e.orbit && e.orbitBoss === this) live++;
+    this.orbitCd -= dt;
+    if (live < 6 && this.orbitCd <= 0) {
+      this.orbitCd = 0.5;
+      for (const e of g.eggPool) {
+        if (live >= 6) break;
+        if (!e.active) {
+          e.spawn(this.x, this.y, 0, 0);
+          e.orbit = true;
+          e.orbitBoss = this;
+          e.orbitPhase = (this.orbitCounter++ % 6) * (TAU / 6);
+          live++;
+        }
+      }
+    }
+    for (const e of g.eggPool) {
+      if (!e.active || !e.orbit || e.orbitBoss !== this) continue;
+      const a = this.t * 1.7 + e.orbitPhase;
+      e.mesh.position.set(this.x + Math.cos(a) * 3.1, this.y + Math.sin(a) * 2.3, 0);
+    }
+  }
+  /* ---------- PHANTOM: teleports and cursed streams ---------- */
+  phantomAI(dt, ph) {
+    const g = this.game, pl = g.player;
+    // ghostly trail
+    this.trailCd -= dt;
+    if (this.trailCd <= 0) {
+      this.trailCd = 0.12;
+      g.particles.burst(this.x + rand(-0.7, 0.7), this.y + rand(-0.7, 0.7),
+        { count: 1, color: 'purple', speed: 0.8, life: 0.5, grav: -0.5, size: 0.9 });
+    }
+    // hover bob (no swaying — it stays where it teleported)
+    this.y = lerp(this.y, this.anchorY + Math.sin(this.t * 1.6) * 0.3, 1 - Math.pow(0.05, dt));
+    // fade-in after a teleport
+    if (this.tpAnim > 0) {
+      this.tpAnim -= dt;
+      const k = clamp(1 - this.tpAnim / 0.25, 0, 1);
+      this.group.scale.setScalar(this.baseScale * (0.4 + 0.6 * k));
+      if (this.tpAnim <= 0) this.group.scale.setScalar(this.baseScale);
+    }
+    // teleport
+    this.tpCd -= dt;
+    if (this.tpCd <= 0 && this.phaseLock <= 0) {
+      this.tpCd = ph === 1 ? 2.8 : (ph === 2 ? 2.1 : 1.5);
+      this.doTeleport();
+    }
+    const cdMul = this.frac < 0.18 ? 0.6 : 1;
+    this.attackCd -= dt;
+    if (ph === 1) {
+      // five-way cursed fan around the ship
+      if (this.attackCd <= 0) {
+        this.attackCd = 2.2 * cdMul;
+        const base = pl ? Math.atan2(pl.y - this.y, pl.x - this.x) : -Math.PI / 2;
+        for (let i = 0; i < 5; i++) {
+          const a = base + (i - 2) * 0.26;
+          g.throwEgg(this.x, this.y - 0.6, Math.cos(a) * g.diff.eggSpeed, Math.sin(a) * g.diff.eggSpeed);
+        }
+        g.audio.sfxEgg();
+      }
+    } else if (ph === 2) {
+      // rotating double stream + aimed triples
+      this.spinCd -= dt;
+      if (this.spinCd <= 0) {
+        this.spinCd = 0.16 * cdMul;
+        this.spiralA += 0.62;
+        for (const off of [0, Math.PI]) {
+          g.throwEgg(this.x, this.y - 0.6, Math.cos(this.spiralA + off) * 5.4, Math.sin(this.spiralA + off) * 5.4);
+        }
+      }
+      if (this.attackCd <= 0) {
+        this.attackCd = 3.4 * cdMul;
+        this.burst = { left: 3, cd: 0, aimed: true };
+      }
+      this.runBurst(dt);
+    } else {
+      // blink bursts: a 360° ring every time it reappears
+      if (this.attackCd <= 0) {
+        this.attackCd = 1.9 * cdMul;
+        const n = 12;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * TAU + this.t;
+          g.throwEgg(this.x, this.y - 0.6, Math.cos(a) * 4.8, Math.sin(a) * 4.8);
+        }
+        g.audio.sfxEgg();
+      }
+    }
+  }
+  doTeleport() {
+    const g = this.game;
+    g.particles.burst(this.x, this.y, { count: 10, color: 'purple', speed: 4, life: 0.4, grav: 0 });
+    g.particles.ring(this.x, this.y, 0xc06bff, 2.5, 0.35);
+    let nx = this.x;
+    for (let tries = 0; tries < 8; tries++) {
+      nx = rand(-8.5, 8.5);
+      if (Math.abs(nx - this.x) > 3) break;
+    }
+    this.x = nx;
+    this.phaseLock = Math.max(this.phaseLock, 0.3);   // brief invulnerability on re-materialize
+    this.tpAnim = 0.25;
+    g.particles.burst(this.x, this.y, { count: 10, color: 'purple', speed: 4, life: 0.4, grav: 0 });
+    g.particles.ring(this.x, this.y, 0xc06bff, 2.5, 0.35);
+    g.audio.sfxTeleport();
+  }
   damage(d) {
-    if (this.dead || this.state !== 'fight' || this.phaseLock > 0) return;
+    if (this.dead || this.state !== 'fight' || this.phaseLock > 0) return false;
     this.hp -= d;
     this.flash = 1;
     // note: stats.hits is counted by the callers (bullets / missiles / lightning),
@@ -1553,6 +2102,7 @@ class Boss {
     } else {
       this.game.audio.sfxHit();
     }
+    return true;
   }
   destroy() {
     this.dead = true;
@@ -1571,6 +2121,8 @@ class UI {
       hud: $('hud'), score: $('hudScore'), wave: $('hudWave'), combo: $('hudCombo'),
       lives: $('hudLives'), wname: document.querySelector('#hudWeapon .wname'), wlvl: $('hudWlvl'),
       missiles: $('hudMissiles'), sats: $('hudSats'),
+      heatFill: $('heatFill'), heatState: $('heatState'),
+      ultFill: $('ultFill'), ultState: $('ultState'),
       bossbar: $('bossbar'), bossName: $('bossName'), bossFill: $('bossFill'),
       vignette: $('vignette'),
       banner: $('banner'), bannerMain: $('bannerMain'), bannerSub: $('bannerSub'),
@@ -1677,11 +2229,41 @@ class UI {
   }
   setMissiles(n) { this.el.missiles.innerHTML = '&#x1F680; ' + n; }
   setSats(n) { this.el.sats.textContent = n > 0 ? '\u25C8 SAT x' + n : ''; }
+  setHeat(v, jam) {
+    const w = Math.round(clamp(v, 0, 100));
+    const key = w + (jam ? 'j' : '');
+    if (this._cache.heat === key) return;
+    this._cache.heat = key;
+    this.el.heatFill.style.width = w + '%';
+    // cyan when cool -> yellow -> red as it climbs
+    this.el.heatFill.style.background = jam ? '#ff2a2a'
+      : 'hsl(' + Math.round(195 - w * 1.95) + ', 95%, ' + Math.round(55 - w * 0.12) + '%)';
+    this.el.heatFill.classList.toggle('jam', jam);
+    this.el.heatState.classList.toggle('jam', jam);
+    this.el.heatState.textContent = jam ? 'JAMMED!' : (w >= 70 ? 'HOT!' : '');
+  }
+  setUlt(v) {
+    const w = Math.round(clamp(v, 0, 100));
+    const ready = w >= 100;
+    const key = w + (ready ? 'r' : '');
+    if (this._cache.ult === key) return;
+    this._cache.ult = key;
+    this.el.ultFill.style.width = w + '%';
+    this.el.ultState.textContent = ready ? 'READY [U]' : w + '%';
+    this.el.ultState.classList.toggle('ready', ready);
+  }
   bossBar(show, name, frac) {
     this.el.bossbar.classList.toggle('hidden', !show);
-    if (show) {
+    if (!show) { this._cache.bossName = null; return; }
+    // cached: this runs every frame during a boss fight — DOM writes are not free
+    if (this._cache.bossName !== name) {
+      this._cache.bossName = name;
       this.el.bossName.textContent = name;
-      this.el.bossFill.style.width = (frac * 100).toFixed(1) + '%';
+    }
+    const w = (frac * 100).toFixed(1) + '%';
+    if (this._cache.bossFill !== w) {
+      this._cache.bossFill = w;
+      this.el.bossFill.style.width = w;
     }
   }
   fillScores() {
@@ -1740,10 +2322,12 @@ class Game {
 
     // renderer / scene / camera
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // cap the pixel ratio: 2x retina renders 4x the fragments for barely
+    // visible gain in a fast-moving shmup — 1.5x is the sweet spot
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 0.82;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     document.getElementById('app').appendChild(this.renderer.domElement);
 
@@ -1763,7 +2347,7 @@ class Game {
     envTex.mapping = THREE.EquirectangularReflectionMapping;
     envTex.colorSpace = THREE.SRGBColorSpace;
     this.scene.environment = envTex;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.38;
     this.camera = new THREE.PerspectiveCamera(CAM_FOV, window.innerWidth / window.innerHeight, 0.1, 200);
     this.camBase = new THREE.Vector3(0, 1.8, 22);
     this.lookTarget = new THREE.Vector3(0, 0.9, 0);
@@ -1781,8 +2365,10 @@ class Game {
       const rt = new THREE.WebGLRenderTarget(dbs.x, dbs.y, { samples: 4, type: THREE.HalfFloatType });
       this.composer = new EffectComposer(this.renderer, rt);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
+      // bloom runs at half resolution (it's a blur — nobody can tell) and a
+      // higher threshold so only genuinely bright things glow, not everything
       this.bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.45, 0.78);
+        new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2), 0.38, 0.4, 0.85);
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
     } catch (e) {
@@ -1791,12 +2377,12 @@ class Game {
       this.bloomPass = null;
     }
 
-    this.scene.add(new THREE.HemisphereLight(0x99aaff, 0x223044, 1.0));
-    const dir = new THREE.DirectionalLight(0xffffff, 1.6);
+    this.scene.add(new THREE.HemisphereLight(0x99aaff, 0x223044, 0.65));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.15);
     dir.position.set(6, 10, 12);
     this.scene.add(dir);
     // cool rim light from behind for edge definition on flat-shaded hulls
-    const rim = new THREE.DirectionalLight(0x7fb4ff, 0.9);
+    const rim = new THREE.DirectionalLight(0x7fb4ff, 0.55);
     rim.position.set(-8, -5, -10);
     this.scene.add(rim);
 
@@ -1822,6 +2408,18 @@ class Game {
       this.powerUpPool.push(new PowerUp(this.scene, k));
       this.powerUpPool.push(new PowerUp(this.scene, k));
     }
+
+    // ultimate beam — hidden until unleashed with U
+    this.ultT = 0;
+    this.ultTick = 0;
+    this.beamCore = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, map: BEAM_TEX, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.95, depthWrite: false }));
+    this.beamOuter = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial({ color: 0x57e6ff, map: BEAM_TEX, blending: THREE.AdditiveBlending, transparent: true, opacity: 0.35, depthWrite: false }));
+    this.beamCore.visible = this.beamOuter.visible = false;
+    this.beamCore.frustumCulled = this.beamOuter.frustumCulled = false;
+    this.scene.add(this.beamCore);
+    this.scene.add(this.beamOuter);
 
     this.player = new Player(this);
     this.menuBirds = [];
@@ -1896,6 +2494,8 @@ class Game {
     this.shakeT = 0;
     this.lastMult = 1;
     this.player.reset();
+    this.ultT = 0;
+    this.beamCore.visible = this.beamOuter.visible = false;
     this.ui.setScore(0);
     this.ui.setWave(1);
     this.ui.setCombo(1);
@@ -1903,7 +2503,11 @@ class Game {
     this.ui.setWeapon(0, 1);
     this.ui.setMissiles(this.player.missiles);
     this.ui.setSats(0);
+    this.ui.setHeat(0, false);
+    this.ui.setUlt(0);
     this.ui.showScreen(null);
+    // a focused menu button would otherwise swallow SPACE/ENTER as a "click"
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     this.state = 'PLAYING';
     this.startWave(1);
   }
@@ -1912,7 +2516,10 @@ class Game {
     this.clearEntities();
     this.dying = false;
     this.player.reset();   // restore the ship (it may be hidden after a death)
+    this.ultT = 0;
+    this.beamCore.visible = this.beamOuter.visible = false;
     this.state = 'MENU';
+    this.ui.el.vignette.style.opacity = '0';   // clear the last life's red warning glow
     this.ui.bossBar(false);
     this.ui.showScreen('menu');
   }
@@ -1942,6 +2549,7 @@ class Game {
                !this.ui.el.screens.howto.classList.contains('hidden')) this.ui.showScreen('menu');
       return;
     }
+    if (code === 'KeyU') { this.fireUltimate(); return; }
     if (code === 'ShiftLeft' || code === 'ShiftRight') this.onMissileRequest();
   }
   onBlur() { if (this.state === 'PLAYING') this.setPaused(true); }
@@ -2046,9 +2654,9 @@ class Game {
     for (const b of pool) if (!b.active) { b.spawn(x, y, vx, vy); return b; }
     const recycled = pool[0]; recycled.spawn(x, y, vx, vy); return recycled;
   }
-  throwEgg(x, y, vx, vy) {
+  throwEgg(x, y, vx, vy, opts) {
     for (const e of this.eggPool) {
-      if (!e.active) { e.spawn(x, y, vx, vy); this.audio.sfxEgg(); return; }
+      if (!e.active) { e.spawn(x, y, vx, vy, opts); return; }
     }
   }
   throwAimedEgg(x, y, speedMul = 1) {
@@ -2062,6 +2670,21 @@ class Game {
       vy = (dy / len) * sp;
     }
     this.throwEgg(x, y, vx, vy);
+    this.audio.sfxEgg();   // one per volley — never per-egg (fan of 14 clipped the mix)
+  }
+  // a timed mine's fuse ran out: burst into an 8-way ring of eggs
+  eggExplode(e) {
+    const x = e.mesh.position.x, y = e.mesh.position.y;
+    e.despawn();
+    this.particles.burst(x, y, { count: 10, color: 'orange', speed: 4.5, life: 0.4, grav: 3 });
+    this.audio.sfxExplode(0.5);
+    const n = 8;
+    const off = rand(0, TAU);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + off;
+      this.throwEgg(x, y, Math.cos(a) * 4.4, Math.sin(a) * 4.4);
+    }
+    this.audio.sfxEgg();
   }
   spawnPowerUp(kind, x, y) {
     for (const pu of this.powerUpPool) {
@@ -2105,13 +2728,78 @@ class Game {
       const bolt = this.bolts[this.boltIdx];
       this.boltIdx = (this.boltIdx + 1) % this.bolts.length;
       bolt.zap(px, py, t.x, t.y);
-      t.obj.damage(dmg);
-      this.stats.hits++;
+      if (t.obj.damage(dmg)) this.stats.hits++;   // boss phase-lock can absorb it — don't count that
       px = t.x; py = t.y;
       zapped = true;
     }
     if (!zapped) {
       this.particles.burst(x, y + 0.5, { count: 5, color: 'purple', speed: 3, life: 0.25, grav: 0 });
+    }
+  }
+
+  /* ---------------- ultimate: the STARBEAM ---------------- */
+  fireUltimate() {
+    if (this.state !== 'PLAYING' || this.dying) return;
+    const pl = this.player;
+    if (pl.ult < ULT_MAX) return;
+    pl.ult = 0;
+    this.ultT = ULT_BEAM_TIME;
+    this.ultTick = 0;
+    pl.invuln = Math.max(pl.invuln, 1.7);       // the beam's recoil shields you briefly
+    this.slowmo = Math.max(this.slowmo, 0.3);
+    this.shake(0.7, 0.5);
+    this.audio.sfxUltimate();
+    this.particles.ring(pl.x, pl.y + 0.6, 0xffffff, 4.5, 0.6);
+    this.particles.flashAt(pl.x, pl.y + 2, 80);
+    this.ui.banner('ULTIMATE', 'STARBEAM UNLEASHED', 1200);
+  }
+  updateUltimate(dt, t) {
+    if (this.ultT <= 0) {
+      if (this.beamCore.visible) this.beamCore.visible = this.beamOuter.visible = false;
+      return;
+    }
+    if (this.dying) { this.ultT = 0; this.beamCore.visible = this.beamOuter.visible = false; return; }
+    this.ultT -= dt;
+    const pl = this.player;
+    const bx = pl.x;
+    const y0 = pl.y + 0.9, y1 = PLAY.maxY + 3.5;
+    const h = y1 - y0;
+    const pulse = 1 + Math.sin(t * 60) * 0.15;
+    this.beamCore.visible = this.beamOuter.visible = true;
+    this.beamCore.position.set(bx, (y0 + y1) / 2, 0.25);
+    this.beamCore.scale.set(0.42 * pulse, h, 0.42);
+    this.beamOuter.position.copy(this.beamCore.position);
+    this.beamOuter.scale.set(1.35 * pulse, h, 1.35);
+    this.beamOuter.material.opacity = 0.28 + Math.sin(t * 43) * 0.1;
+    if (Math.random() < dt * 30) {
+      this.particles.burst(bx + rand(-0.5, 0.5), rand(y0, y0 + 4),
+        { count: 1, color: 'cyan', speed: 2, life: 0.3, grav: -3, size: 0.8 });
+    }
+    // damage ticks
+    this.ultTick -= dt;
+    if (this.ultTick <= 0) {
+      this.ultTick = ULT_TICK;
+      for (const c of this.chickens) {
+        if (!c.dead && Math.abs(c.x - bx) < 1.05 && c.y > pl.y) {
+          if (c.damage(ULT_TICK_DMG)) this.stats.hits++;
+        }
+      }
+      for (const e of this.eggPool) {
+        if (e.active && Math.abs(e.mesh.position.x - bx) < 1.15 && e.mesh.position.y > pl.y) {
+          this.particles.burst(e.mesh.position.x, e.mesh.position.y,
+            { count: 4, color: 'white', speed: 3, life: 0.25, grav: 2 });
+          e.despawn();
+        }
+      }
+      const bo = this.boss;
+      if (bo && bo.state === 'fight' && Math.abs(bo.x - bx) < 1.8) {
+        if (bo.damage(ULT_BOSS_TICK_DMG)) this.stats.hits++;
+      }
+      this.particles.burst(bx, pl.y + 1.0, { count: 2, color: 'white', speed: 3, life: 0.2, grav: 0, size: 1 });
+    }
+    if (this.ultT <= 0) {
+      this.beamCore.visible = this.beamOuter.visible = false;
+      this.particles.ring(bx, pl.y + 1, 0x57e6ff, 3, 0.4);
     }
   }
 
@@ -2132,6 +2820,7 @@ class Game {
       this.comboKills++;
       this.ui.popup(c.x, c.y, '+' + pts, '#ffd75e');
       this.hitstop = Math.max(this.hitstop, 0.05);
+      this.player.addUlt(c.type === 'mini' ? 3 : ULT_PER_KILL);
     }
     this.maybeDrop(c);
     if (c.type === 'splitter') {
@@ -2158,6 +2847,7 @@ class Game {
     b.state = 'dying';
     this.addScore(PTS.boss);
     this.comboKills += 4;
+    this.player.addUlt(ULT_PER_BOSS);
     // the boss drops a loot shower
     this.spawnPowerUp('gem', b.x, b.y);
     this.spawnPowerUp('missile', b.x - 1.2, b.y);
@@ -2263,6 +2953,7 @@ class Game {
     const pl = this.player;
 
     if (!this.dying) pl.update(dt, t);
+    this.updateUltimate(dt, t);
 
     // formation drift
     const f = this.form;
@@ -2296,6 +2987,7 @@ class Game {
               const a = base + i * 0.24;
               this.throwEgg(pick.x, pick.y - 0.4, Math.cos(a) * sp, Math.sin(a) * sp);
             }
+            this.audio.sfxEgg();
           } else {
             this.throwAimedEgg(pick.x, pick.y - 0.4, 1);
           }
@@ -2356,10 +3048,12 @@ class Game {
             if (b.pierce) {
               // same per-target debounce chickens use, so a piercing laser
               // doesn't damage the boss on every single frame it overlaps
-              if (bo.laserCd <= 0) { bo.damage(b.dmg); bo.laserCd = 0.18; this.stats.hits++; }
+              if (bo.laserCd <= 0) {
+                if (bo.damage(b.dmg)) this.stats.hits++;   // phase-lock absorbs: no hit counted
+                bo.laserCd = 0.18;
+              }
             } else {
-              bo.damage(b.dmg);
-              this.stats.hits++;
+              if (bo.damage(b.dmg)) this.stats.hits++;
               b.despawn();
             }
           }
@@ -2386,7 +3080,7 @@ class Game {
     if (!this.dying && pl.group.visible) {
       for (const e of this.eggPool) {
         if (!e.active) continue;
-        e.update(dt);
+        e.update(dt, this);
         if (!e.active) continue;
         const rr = 0.4 + e.r;
         if (pl.invuln <= 0 && dist2(e.mesh.position.x, e.mesh.position.y, pl.x, pl.y) < rr * rr) {
@@ -2396,7 +3090,7 @@ class Game {
         }
       }
     } else {
-      for (const e of this.eggPool) if (e.active) e.update(dt);
+      for (const e of this.eggPool) if (e.active) e.update(dt, this);
     }
 
     // missiles
@@ -2488,8 +3182,15 @@ class Game {
       pl.missiles = Math.min(MISSILE_MAX, pl.missiles + 3);
       this.ui.setMissiles(pl.missiles);
     } else if (k === 'sat') {
-      pl.addSatellite();
-      this.ui.setSats(pl.sats.length);
+      if (pl.sats.length >= 2) {
+        // satellites already maxed — pay out instead of wasting the pickup
+        const pts = PTS.satMax * this.multiplier();
+        this.addScore(PTS.satMax);
+        this.ui.popup(pu.mesh.position.x, pu.mesh.position.y, '+' + pts + ' SAT MAX', '#57e6ff');
+      } else {
+        pl.addSatellite();
+        this.ui.setSats(pl.sats.length);
+      }
     } else if (k === 'shield') {
       pl.shield = true;
       pl.shieldMesh.visible = true;
@@ -2500,6 +3201,7 @@ class Game {
       const pts = PTS.gem * this.multiplier();
       this.addScore(PTS.gem);
       this.ui.popup(pu.mesh.position.x, pu.mesh.position.y, '+' + pts, '#ffd75e');
+      pl.addUlt(ULT_PER_GEM);
     }
   }
 
@@ -2565,12 +3267,11 @@ class Game {
 
     if (this.state === 'PLAYING') this.updatePlaying(dt);
 
-    // camera: gentle follow of the ship + damped oscillating shake
-    if (this.state === 'PLAYING') {
-      this.camBase.x = clamp(this.player.x * 0.14, -1.6, 1.6);
-    } else {
-      this.camBase.x = lerp(this.camBase.x, 0, 1 - Math.pow(0.01, raw));
-    }
+    // camera: fixed on the playfield + damped oscillating shake.
+    // The camera deliberately does NOT follow the ship sideways: when it did,
+    // the starfield/planets appeared to swim along with the ship instead of
+    // staying put. Background stays static; only the shake moves the view.
+    this.camBase.x = 0;
     if (this.shakeT > 0) {
       this.shakeT -= raw;
       const k = this.shakeMag * clamp(this.shakeT * 2.5, 0, 1);
@@ -2599,6 +3300,7 @@ class Game {
    BOOT
    ===================================================================== */
 const game = new Game();
+window.game = game;   // handy for debugging / automated tests
 game.boot();
 
 </script>
